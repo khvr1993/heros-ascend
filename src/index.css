@@ -1,0 +1,487 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: #090d14;
+    color: #f1f5f9;
+    overflow-x: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural comic halftone texture for tabletop canvas */
+.tabletop-surface {
+  background-color: #090d14;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.06), transparent 55%),
+    radial-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+/* 3D Tabletop Standing Dice Cube (supports dock & pop-out overlay sizes) */
+.dice-scene {
+  --dice-size: 46px;
+  --dice-half: calc(var(--dice-size) / 2);
+  --dice-pip: 7px;
+  --dice-pad: 6px;
+  --dice-radius: 9px;
+  width: var(--dice-size);
+  height: var(--dice-size);
+  perspective: 580px;
+}
+
+.dice-scene-lg {
+  --dice-size: 118px;
+  --dice-half: 59px;
+  --dice-pip: 18px;
+  --dice-pad: 16px;
+  --dice-radius: 20px;
+  width: var(--dice-size);
+  height: var(--dice-size);
+  perspective: 960px;
+}
+
+.dice-stage-tilt {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dice-cube {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 640ms cubic-bezier(0.2, 0.88, 0.24, 1);
+}
+
+.dice-cube-throw {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 740ms cubic-bezier(0.16, 0.92, 0.24, 1);
+}
+
+.dice-face {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--dice-radius);
+  background: linear-gradient(145deg, #2d3b52 0%, #172030 58%, #0e141f 100%);
+  border: 2px solid rgba(245, 158, 11, 0.72);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.24),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.7),
+    0 0 1px rgba(0, 0, 0, 0.9);
+  backface-visibility: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  padding: var(--dice-pad);
+  gap: 2px;
+}
+
+/* Directional studio shading across faces so 3D edges pop unmistakably */
+.dice-face-1 {
+  transform: rotateY(0deg) translateZ(var(--dice-half));
+  background: linear-gradient(155deg, #324159 0%, #182233 65%, #101724 100%);
+}
+.dice-face-2 {
+  transform: rotateY(90deg) translateZ(var(--dice-half));
+  background: linear-gradient(155deg, #222e42 0%, #121a28 70%, #0b1019 100%);
+}
+.dice-face-3 {
+  transform: rotateX(90deg) translateZ(var(--dice-half));
+  background: linear-gradient(145deg, #425472 0%, #243147 65%, #172133 100%);
+}
+.dice-face-4 {
+  transform: rotateX(-90deg) translateZ(var(--dice-half));
+  background: linear-gradient(145deg, #1b2434 0%, #0e1420 100%);
+}
+.dice-face-5 {
+  transform: rotateY(-90deg) translateZ(var(--dice-half));
+  background: linear-gradient(155deg, #27354b 0%, #141d2d 70%, #0c121c 100%);
+}
+.dice-face-6 {
+  transform: rotateY(180deg) translateZ(var(--dice-half));
+  background: linear-gradient(155deg, #2c3a50 0%, #151e2e 70%, #0d131e 100%);
+}
+
+.dice-theme-sky .dice-face {
+  border-color: rgba(56, 189, 248, 0.78);
+}
+
+.dice-pip {
+  width: var(--dice-pip);
+  height: var(--dice-pip);
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 32%, #fef9c3, #f59e0b 65%, #92400e 100%);
+  box-shadow:
+    0 0 8px rgba(245, 158, 11, 0.55),
+    inset 0 -1px 2px rgba(120, 53, 15, 0.8);
+  align-self: center;
+  justify-self: center;
+}
+
+.dice-theme-sky .dice-pip {
+  background: radial-gradient(circle at 32% 32%, #e0f2fe, #38bdf8 65%, #0369a1 100%);
+  box-shadow:
+    0 0 8px rgba(56, 189, 248, 0.6),
+    inset 0 -1px 2px rgba(7, 89, 133, 0.85);
+}
+
+/* Pop-out on-top-of-screen tabletop throw physics */
+@keyframes dice-throw-p1 {
+  0% {
+    transform: translate3d(-24vw, 24vh, 0) scale(0.45);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  34% {
+    transform: translate3d(-5vw, -12vh, 140px) scale(1.38);
+    opacity: 1;
+  }
+  52% {
+    transform: translate3d(0, 8px, 0) scale(0.96, 0.92);
+  }
+  65% {
+    transform: translate3d(0, -28px, 45px) scale(1.1);
+  }
+  77% {
+    transform: translate3d(0, 2px, 0) scale(0.99);
+  }
+  84%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dice-throw-p2 {
+  0% {
+    transform: translate3d(24vw, -22vh, 0) scale(0.45);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  34% {
+    transform: translate3d(5vw, -10vh, 140px) scale(1.38);
+    opacity: 1;
+  }
+  52% {
+    transform: translate3d(0, 8px, 0) scale(0.96, 0.92);
+  }
+  65% {
+    transform: translate3d(0, -28px, 45px) scale(1.1);
+  }
+  77% {
+    transform: translate3d(0, 2px, 0) scale(0.99);
+  }
+  84%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dice-shadow-throw {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+    filter: blur(14px);
+  }
+  34% {
+    transform: scale(0.55) translateY(34px);
+    opacity: 0.35;
+    filter: blur(18px);
+  }
+  52% {
+    transform: scale(1.18) translateY(0px);
+    opacity: 0.92;
+    filter: blur(8px);
+  }
+  65% {
+    transform: scale(0.78) translateY(14px);
+    opacity: 0.55;
+    filter: blur(12px);
+  }
+  77%, 100% {
+    transform: scale(1) translateY(0px);
+    opacity: 0.85;
+    filter: blur(7px);
+  }
+}
+
+@keyframes dice-slam-ring {
+  0%, 49% {
+    transform: rotateX(72deg) scale(0.25);
+    opacity: 0;
+  }
+  53% {
+    opacity: 0.95;
+  }
+  88%, 100% {
+    transform: rotateX(72deg) scale(2.35);
+    opacity: 0;
+  }
+}
+
+@keyframes dice-result-pop {
+  0%, 54% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.86);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dice-throw-p1 {
+  animation: dice-throw-p1 960ms cubic-bezier(0.22, 0.84, 0.28, 1) forwards;
+}
+
+.animate-dice-throw-p2 {
+  animation: dice-throw-p2 960ms cubic-bezier(0.22, 0.84, 0.28, 1) forwards;
+}
+
+.animate-dice-shadow {
+  animation: dice-shadow-throw 960ms cubic-bezier(0.22, 0.84, 0.28, 1) forwards;
+}
+
+.animate-dice-slam-ring {
+  animation: dice-slam-ring 960ms ease-out forwards;
+}
+
+.animate-dice-result-pop {
+  animation: dice-result-pop 960ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 3D Tabletop Standing Hero Standee & Pop-Out Hop Physics */
+.hero-standee-stage {
+  perspective: 460px;
+}
+
+.hero-standee-card {
+  transform-style: preserve-3d;
+  transform-origin: 50% 100%;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hero-3d-hop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  38% {
+    transform: translate3d(0, -28px, 34px) scale(1.26) rotateX(-8deg);
+  }
+  74% {
+    transform: translate3d(0, 2px, 0) scale(1.06, 0.92);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-super-leap {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  40% {
+    transform: translate3d(0, -48px, 60px) scale(1.44) rotateX(-12deg);
+  }
+  76% {
+    transform: translate3d(0, 3px, 0) scale(1.1, 0.88);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-shadow-hop {
+  0% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.85;
+  }
+  38% {
+    transform: translateX(-50%) scale(0.56);
+    opacity: 0.32;
+  }
+  76% {
+    transform: translateX(-50%) scale(1.16);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.85;
+  }
+}
+
+@keyframes hero-land-ring {
+  0%, 58% {
+    transform: translateX(-50%) scale(0.35);
+    opacity: 0;
+  }
+  68% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(-50%) scale(1.95);
+    opacity: 0;
+  }
+}
+
+.animate-hero-3d-hop {
+  animation: hero-3d-hop 250ms cubic-bezier(0.22, 0.88, 0.32, 1);
+}
+
+.animate-hero-super-leap {
+  animation: hero-super-leap 480ms cubic-bezier(0.22, 0.88, 0.32, 1);
+}
+
+.animate-hero-shadow-hop {
+  animation: hero-shadow-hop 250ms cubic-bezier(0.22, 0.88, 0.32, 1);
+}
+
+.animate-hero-shadow-super {
+  animation: hero-shadow-hop 480ms cubic-bezier(0.22, 0.88, 0.32, 1);
+}
+
+.animate-hero-land-ring {
+  animation: hero-land-ring 380ms ease-out forwards;
+}
+
+@keyframes figurine-impact {
+  0% { transform: scale(1); }
+  25% { transform: scale(1.2) rotate(-6deg); }
+  55% { transform: scale(0.9) rotate(6deg); }
+  80% { transform: scale(1.06) rotate(-2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.animate-figurine-impact {
+  animation: figurine-impact 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes clash-enter {
+  0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes attacker-lunge {
+  0% { transform: translateX(-28px) scale(0.92); opacity: 0.4; }
+  45% { transform: translateX(14px) scale(1.06); opacity: 1; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes defender-hit-shake {
+  0%, 32% { transform: translateX(0) scale(1); filter: brightness(1); }
+  42% { transform: translateX(14px) rotate(5deg) scale(0.94); filter: brightness(1.55); }
+  56% { transform: translateX(-10px) rotate(-4deg) scale(1.03); filter: brightness(1.2); }
+  72% { transform: translateX(6px) rotate(2deg); filter: brightness(1); }
+  100% { transform: translateX(0) rotate(0deg) scale(1); filter: brightness(1); }
+}
+
+@keyframes defender-dodge-hop {
+  0%, 30% { transform: translateX(0) translateY(0); opacity: 1; }
+  52% { transform: translateX(18px) translateY(-16px) scale(1.06); opacity: 0.65; }
+  100% { transform: translateX(6px) translateY(-4px) scale(1.03); opacity: 1; }
+}
+
+@keyframes projectile-fly {
+  0% { transform: translateX(-75px) scale(0.55) rotate(-18deg); opacity: 0; }
+  20% { opacity: 1; }
+  70% { transform: translateX(68px) scale(1.2) rotate(12deg); opacity: 1; }
+  100% { transform: translateX(84px) scale(0.85) rotate(20deg); opacity: 0; }
+}
+
+@keyframes projectile-reflect {
+  0% { transform: translateX(-70px) scale(0.6); opacity: 0; }
+  18% { opacity: 1; }
+  48% { transform: translateX(52px) scale(1.15); opacity: 1; }
+  85% { transform: translateX(-62px) scale(1.25) rotate(-25deg); opacity: 1; }
+  100% { transform: translateX(-82px) scale(0.8); opacity: 0; }
+}
+
+@keyframes shield-dome-pop {
+  0%, 22% { opacity: 0; transform: scale(0.6); }
+  45% { opacity: 1; transform: scale(1.12); }
+  75% { opacity: 0.95; transform: scale(1); }
+  100% { opacity: 0.85; transform: scale(1.02); }
+}
+
+@keyframes board-beam-draw {
+  0% { stroke-dashoffset: 140; opacity: 0.95; }
+  55% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes float-callout {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.75); }
+  22% { opacity: 1; transform: translate(-50%, -14px) scale(1.1); }
+  80% { opacity: 1; transform: translate(-50%, -26px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(0.95); }
+}
+
+.animate-clash-enter { animation: clash-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-attacker-lunge { animation: attacker-lunge 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-defender-hit { animation: defender-hit-shake 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-defender-dodge { animation: defender-dodge-hop 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-projectile-fly { animation: projectile-fly 880ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards; }
+.animate-projectile-reflect { animation: projectile-reflect 1050ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards; }
+.animate-shield-dome { animation: shield-dome-pop 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-board-beam {
+  stroke-dasharray: 140;
+  animation: board-beam-draw 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.animate-float-callout { animation: float-callout 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dice-cube,
+  .dice-cube-throw {
+    transition-duration: 150ms;
+  }
+  .animate-figurine-impact,
+  .animate-clash-enter,
+  .animate-attacker-lunge,
+  .animate-defender-hit,
+  .animate-defender-dodge,
+  .animate-projectile-fly,
+  .animate-projectile-reflect,
+  .animate-shield-dome,
+  .animate-board-beam,
+  .animate-float-callout,
+  .animate-dice-throw-p1,
+  .animate-dice-throw-p2,
+  .animate-dice-shadow,
+  .animate-dice-slam-ring,
+  .animate-dice-result-pop,
+  .animate-hero-3d-hop,
+  .animate-hero-super-leap,
+  .animate-hero-shadow-hop,
+  .animate-hero-shadow-super,
+  .animate-hero-land-ring {
+    animation: none;
+  }
+}

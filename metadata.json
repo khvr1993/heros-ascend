@@ -1,0 +1,6 @@
+{
+  "name": "Hero Ascent",
+  "description": "Tactical superhero board game inspired by Snakes & Ladders featuring Marvel, DC, and anime heroes, collectible attacks, reactive defenses, power boosts, and health-collapse strategy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
