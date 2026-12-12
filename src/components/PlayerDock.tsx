@@ -64,7 +64,8 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
 
   const canAct =
     isActive && !player.isAI && !isAnimating && match.phase === 'idle';
-  const canAttackNow = canAct && !isCooldownActive && !isFrozen;
+  const hasRolledThisTurn = isActive && match.turnHasRolled;
+  const canAttackNow = canAct && !isCooldownActive && !isFrozen && !hasRolledThisTurn;
 
   const vitalityState =
     hpPct > 55
@@ -267,7 +268,15 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
           >
             <span>{player.isAI ? 'AI TAKING TURN' : 'YOUR TURN TO PLAY'}</span>
             <span className="font-mono-num text-[10px]">
-              {isFrozen ? 'STUNNED' : player.isAI ? 'THINKING' : 'TAP DIE'}
+              {isFrozen
+                ? 'STUNNED'
+                : player.isAI
+                ? 'THINKING'
+                : hasRolledThisTurn
+                ? 'BONUS ROLL'
+                : canAttackNow && readyHeroCount > 0
+                ? 'ROLL OR ATK'
+                : 'TAP DIE'}
             </span>
           </div>
         )}
@@ -419,6 +428,15 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
 
             {attacksExpanded && (
               <div className="space-y-1.5 border-t border-white/[0.08] p-2">
+                {hasRolledThisTurn ? (
+                  <div className="rounded-md border border-amber-400/35 bg-amber-950/45 px-2 py-1.5 text-[10px] font-semibold text-amber-200">
+                    🎲 Rolled this turn — Bonus Roll only (Attack or Roll, not both).
+                  </div>
+                ) : canAttackNow && readyHeroCount > 0 ? (
+                  <div className="rounded-md border border-rose-400/30 bg-rose-950/35 px-2 py-1 text-[10px] font-semibold text-rose-200">
+                    ⚔️ Attacking uses your turn (no dice roll this turn).
+                  </div>
+                ) : null}
                 {heroAttacks.map((atk) => {
                   const unlocked = player.xp >= atk.xpCost;
                   const sel: AttackSelection = { source: 'hero', attackId: atk.id };
@@ -473,7 +491,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
                           data-testid={`launch-attack-${player.index}-${atk.id}`}
                           className="mt-2 w-full rounded-md bg-rose-500 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-white transition-colors hover:bg-rose-400 cursor-pointer"
                         >
-                          Launch {atk.shortLabel}
+                          Launch {atk.shortLabel} · Ends Turn
                         </button>
                       )}
                     </div>

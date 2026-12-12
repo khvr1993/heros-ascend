@@ -161,6 +161,7 @@ export function createInitialMatch(
     diceModesEnabled,
     turnNumber: 1,
     activePlayerIndex: 0,
+    turnHasRolled: false,
     phase: 'idle',
     players: [p1, p2],
     selectedDiceMode: 'standard',
@@ -271,6 +272,7 @@ export function getReadyHeroAttacks(player: PlayerState): AttackPower[] {
  */
 export function canPlayerAttackNow(state: MatchState, playerIndex: 0 | 1): boolean {
   if (state.phase !== 'idle' || state.activePlayerIndex !== playerIndex) return false;
+  if (state.turnHasRolled) return false;
   const player = state.players[playerIndex];
   if (player.skipTurns > 0) return false;
   if (player.attackCooldown > 0) return false;
@@ -613,7 +615,10 @@ export function resolveDiceMove(
 
   if (bonusRoll) {
     return {
-      nextState: updated,
+      nextState: {
+        ...updated,
+        turnHasRolled: true,
+      },
       movePath,
       clashTriggered,
       bonusRoll: true,
@@ -708,6 +713,9 @@ export function initiateAttack(
   const attacker = players[attackerIdx];
   const defender = players[defenderIdx];
 
+  // Already rolled dice this turn (e.g. bonus roll): either attack OR roll dice, not both
+  if (state.turnHasRolled) return state;
+
   // Frozen/stunned players cannot launch attacks before skipping their turn
   if (attacker.skipTurns > 0) return state;
 
@@ -790,7 +798,7 @@ export function initiateAttack(
     detail,
   };
 
-  return {
+  const attackedState: MatchState = {
     ...state,
     players,
     lastAttackOutcome: outcome,
@@ -802,6 +810,9 @@ export function initiateAttack(
     },
     logs,
   };
+
+  // Turn rule: each turn a player can either attack OR roll dice, never both.
+  return endTurn(attackedState, defenderIdx);
 }
 
 /**
@@ -943,6 +954,7 @@ export function endTurn(state: MatchState, nextActiveIndex: 0 | 1): MatchState {
     ...state,
     players,
     activePlayerIndex: nextActiveIndex,
+    turnHasRolled: false,
     turnNumber: state.turnNumber + 1,
     selectedDiceMode: 'standard',
   };
@@ -950,9 +962,13 @@ export function endTurn(state: MatchState, nextActiveIndex: 0 | 1): MatchState {
 
 /**
  * Smart AI helper: picks the best unlocked Hero XP attack (avoiding knocking rival onto big warps/heals).
+ * Respects turn rule: AI cannot attack after already rolling dice (e.g. bonus roll).
  */
 export function chooseAiAttackSelection(state: MatchState): AttackSelection | null {
+  if (state.turnHasRolled) return null;
+  const oppIdx: 0 | 1 = state.activePlayerIndex === 0 ? 1 : 0;
   const ai = state.players[state.activePlayerIndex];
+  const opp = state.players[oppIdx];
   if (ai.skipTurns > 0 || ai.attackCooldown > 0) return null;
 
   const readyAttacks = getReadyHeroAttacks(ai);
@@ -972,13 +988,19 @@ export function chooseAiAttackSelection(state: MatchState): AttackSelection | nu
     if (preview.landingTileCategory === 'hazard') score += 22;
     if (preview.landingTileCategory === 'self') score -= 45;
 
+    // Because attacking spends the AI's turn (no roll), avoid wasting a winning roll near Tile 100
+    // unless the attack causes a Collapse or the rival is also close to winning.
+    if (ai.tile >= 95 && !preview.willCollapse && opp.tile < 85) {
+      score -= 60;
+    }
+
     if (score > bestScore) {
       bestScore = score;
       bestSel = sel;
     }
   }
 
-  return bestScore > 15 ? bestSel : null;
+  return bestScore > 20 ? bestSel : null;
 }
 
 /**

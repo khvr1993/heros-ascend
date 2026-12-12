@@ -193,6 +193,7 @@ export function App() {
       screen,
       turnNumber: match.turnNumber,
       activePlayerIndex: match.activePlayerIndex,
+      turnHasRolled: match.turnHasRolled,
       phase: match.phase,
       diceModesEnabled: match.diceModesEnabled,
       p1: {
@@ -555,6 +556,10 @@ export function App() {
       const attacker = match.players[attackerIdx];
       const defender = match.players[defenderIdx];
 
+      if (match.turnHasRolled) {
+        showNotice('🎲 Already rolled this turn — either Attack or Roll Dice, not both!');
+        return;
+      }
       if (attacker.skipTurns > 0) {
         showNotice('❄️ Stunned! Skip your roll before attacking.');
         return;

@@ -39,6 +39,7 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
   const readyCount = heroAttacks.filter((a) => player.xp >= a.xpCost).length;
   const isCooldownActive = player.attackCooldown > 0;
   const isFrozen = player.skipTurns > 0;
+  const hasRolledThisTurn = isActive && match.turnHasRolled;
   const isP1 = player.index === 0;
   const canLaunch =
     isActive &&
@@ -46,7 +47,8 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
     !isAnimating &&
     match.phase === 'idle' &&
     !isCooldownActive &&
-    !isFrozen;
+    !isFrozen &&
+    !hasRolledThisTurn;
 
   return (
     <div
@@ -98,14 +100,20 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
           </button>
         </div>
 
-        {/* Status Warning Banner if Cooldown / Frozen / Not Your Turn */}
-        {(!isActive || isCooldownActive || isFrozen) && (
+        {/* Status Warning / Turn Rule Banner */}
+        {!isActive || isCooldownActive || isFrozen || hasRolledThisTurn ? (
           <div className="px-4 py-2 bg-amber-950/50 border-b border-amber-400/30 text-xs font-semibold text-amber-200">
             {isFrozen
               ? '❄️ Stunned! Skip your next roll before attacking.'
+              : hasRolledThisTurn
+              ? '🎲 You already rolled this turn — complete your Bonus Roll (Attack or Roll only).'
               : isCooldownActive
               ? `⏳ Attack Cooldown active (${player.attackCooldown}/${ATTACK_COOLDOWN_TURNS} turns remaining).`
               : `Wait for ${hero.name}'s turn to launch an attack.`}
+          </div>
+        ) : (
+          <div className="px-4 py-2 bg-rose-950/40 border-b border-rose-400/25 text-xs font-semibold text-rose-200">
+            ⚔️ Turn Rule: You can either Attack OR Roll Dice each turn — attacking ends your turn.
           </div>
         )}
 
@@ -191,7 +199,7 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
               className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-sm uppercase tracking-wider cursor-pointer"
             >
               <Swords className="h-4 w-4" />
-              Launch {attackPreview.attack.name}
+              Launch {attackPreview.attack.name} · Ends Turn
             </button>
           </div>
         )}

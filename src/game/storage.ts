@@ -100,6 +100,7 @@ function normalizeSnapshot(raw: unknown): SavedMatchSnapshot | null {
     diceModesEnabled,
     turnNumber: typeof candidate.match.turnNumber === 'number' ? candidate.match.turnNumber : 1,
     activePlayerIndex: candidate.match.activePlayerIndex === 1 ? 1 : 0,
+    turnHasRolled: Boolean(candidate.match.turnHasRolled),
     phase: candidate.match.phase === 'victory' ? 'victory' : 'idle',
     players: [p1, p2],
     selectedDiceMode:

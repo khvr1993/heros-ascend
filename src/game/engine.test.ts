@@ -9,6 +9,7 @@ import {
 } from './catalog';
 import {
   activateHeroSignature,
+  canPlayerAttackNow,
   chooseAiAttackSelection,
   chooseAiDiceMode,
   createInitialMatch,
@@ -141,21 +142,48 @@ test('attack preview warns when knocking rival onto a +20 Hyper Warp boost tile'
   assert.ok(preview.warningText?.includes('Hyper Warp'));
 });
 
+test('turn rule: attacking consumes the turn (either attack or roll dice, not both)', () => {
+  let state = createInitialMatch('batman', 'goku', 'pvp');
+  state.players[0].xp = 50;
+  state.players[1].tile = 25;
+
+  // P1 attacks on Turn 1 -> immediately ends turn & passes control to P2 (cannot also roll dice)
+  state = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
+  assert.equal(state.activePlayerIndex, 1, 'Attacking must pass turn to rival');
+  assert.equal(state.turnNumber, 2);
+  assert.equal(state.turnHasRolled, false);
+});
+
+test('turn rule: rolling a 6 (bonus roll) blocks attacking in the same turn', () => {
+  let state = createInitialMatch('batman', 'goku', 'ai');
+  state.players[0].xp = 60;
+  state.players[1].tile = 30;
+
+  // P1 rolls 6 -> bonus roll keeps P1 active, but turnHasRolled blocks attacking
+  const { nextState, bonusRoll } = resolveDiceMove(state, 6);
+  assert.equal(bonusRoll, true);
+  assert.equal(nextState.activePlayerIndex, 0);
+  assert.equal(nextState.turnHasRolled, true);
+  assert.equal(canPlayerAttackNow(nextState, 0), false);
+  assert.equal(
+    initiateAttack(nextState, { source: 'hero', attackId: 'bat_twin_batarangs' }),
+    nextState,
+    'Attacking after rolling in the same turn must be blocked'
+  );
+  assert.equal(chooseAiAttackSelection(nextState), null);
+});
+
 test('2-turn attack cooldown blocks back-to-back attacks and decrements cleanly across turns', () => {
   let state = createInitialMatch('batman', 'goku', 'pvp');
   state.players[0].xp = 100;
   state.players[1].tile = 30;
 
-  // Attack 1 succeeds -> cooldown = 2
+  // Attack 1 succeeds -> cooldown = 2 and turn passes to P2
   state = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
   assert.equal(state.players[0].attackCooldown, 2);
+  assert.equal(state.activePlayerIndex, 1);
 
-  // Immediate Attack 2 blocked
-  const blockedSameTurn = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
-  assert.equal(blockedSameTurn, state);
-
-  // End P1 turn -> P2 turn -> back to P1 turn (cooldown ticks 2 -> 1)
-  state = endTurn(state, 1);
+  // Return to P1 turn (cooldown ticks 2 -> 1)
   state = endTurn(state, 0);
   assert.equal(state.players[0].attackCooldown, 1);
   assert.equal(
@@ -172,6 +200,7 @@ test('2-turn attack cooldown blocks back-to-back attacks and decrements cleanly 
   const allowedAgain = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
   assert.notEqual(allowedAgain, state);
   assert.equal(allowedAgain.players[0].attackCooldown, 2);
+  assert.equal(allowedAgain.activePlayerIndex, 1);
 });
 
 test('stunned player is blocked from attacking (both human and AI) and skips next roll', () => {
@@ -180,12 +209,11 @@ test('stunned player is blocked from attacking (both human and AI) and skips nex
   state.players[1].xp = 90;
   state.players[1].tile = 25;
 
-  // Thor uses Thunder Shock (skipTurn: true)
+  // Thor uses Thunder Shock (skipTurn: true) -> automatically passes turn to Goku (index 1)
   state = initiateAttack(state, { source: 'hero', attackId: 'thor_thunder_shock' });
   assert.equal(state.players[1].skipTurns, 1);
+  assert.equal(state.activePlayerIndex, 1);
 
-  // Switch to Goku (stunned)
-  state = endTurn(state, 1);
   assert.equal(chooseAiAttackSelection(state), null, 'Stunned AI must not choose an attack');
   assert.equal(
     initiateAttack(state, { source: 'hero', attackId: 'goku_ki_volley' }),

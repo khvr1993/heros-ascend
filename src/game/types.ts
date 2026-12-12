@@ -126,6 +126,7 @@ export interface MatchState {
   diceModesEnabled: boolean;
   turnNumber: number;
   activePlayerIndex: 0 | 1;
+  turnHasRolled: boolean;
   phase: TurnPhase;
   players: [PlayerState, PlayerState];
   selectedDiceMode: DiceMode;
