@@ -2,6 +2,7 @@ import React from 'react';
 import { HERO_LIST, HEROES } from '../game/catalog';
 import { GameMode, HeroId } from '../game/types';
 import { HeroAscentEmblem, PowerSticker } from './PowerStickers';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   p1Hero: HeroId;
@@ -111,6 +112,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 Power Codex & Rules
               </button>
+              <PWAInstallButton variant="hero" />
             </div>
           </div>
 

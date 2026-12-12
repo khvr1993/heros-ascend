@@ -29,6 +29,7 @@ import { HeroInspectorModal } from './components/HeroInspectorModal';
 import { CodexModal, InventorySwapModal, PauseModal, VictoryModal } from './components/Modals';
 import { PlayerDock } from './components/PlayerDock';
 import { PowerSticker } from './components/PowerStickers';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { TitleScreen } from './components/TitleScreen';
 
 const ATTACK_BEAM_COLORS: Record<string, string> = {
@@ -547,6 +548,7 @@ export default function App() {
           onOpenCodex={() => setCodexOpen(true)}
         />
         {codexOpen && <CodexModal onClose={() => setCodexOpen(false)} />}
+        <OfflineIndicator />
       </>
     );
   }
@@ -597,6 +599,7 @@ export default function App() {
 
         {/* Compact Square Utility Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton variant="toolbar" />
           {mode === '2p' && (
             <button
               type="button"
@@ -868,6 +871,9 @@ export default function App() {
 
       {/* Power Codex & Rules Modal */}
       {codexOpen && <CodexModal onClose={() => setCodexOpen(false)} />}
+
+      {/* Offline Status Pill */}
+      <OfflineIndicator />
     </div>
   );
 }
