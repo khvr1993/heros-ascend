@@ -1,351 +1,198 @@
 import React from 'react';
-import { Lock, Shield, Swords, X, Zap } from 'lucide-react';
-import {
-  ATTACK_POWERS,
-  DEFENSE_POWERS,
-  getHeroAttacks,
-  HEROES,
-  MAX_DEFENSE_SLOTS,
-} from '../game/catalog';
-import { getEffectiveAttackDamage, previewAttackOutcome } from '../game/engine';
-import { AttackSelection, MatchState, PlayerState } from '../game/types';
-import { PowerSticker } from './PowerStickers';
+import { Swords, X } from 'lucide-react';
+import { ATTACK_COOLDOWN_TURNS, HEROES, getHeroAttacks } from '../game/catalog';
+import { AttackPreview, AttackSelection, MatchState, PlayerState } from '../game/types';
 
 interface MobilePowerDrawerProps {
+  open: boolean;
   player: PlayerState;
   match: MatchState;
-  tab: 'attacks' | 'defenses';
+  isActive: boolean;
+  isAnimating: boolean;
   selectedAttack: AttackSelection | null;
-  onChangeTab: (tab: 'attacks' | 'defenses') => void;
-  onSelectAttack: (sel: AttackSelection | null) => void;
-  onLaunchAttack: (sel: AttackSelection) => void;
+  attackPreview: AttackPreview | null;
   onClose: () => void;
+  onSelectAttack: (selection: AttackSelection | null) => void;
+  onLaunchAttack: (selection: AttackSelection) => void;
+}
+
+function sameSelection(a: AttackSelection | null, b: AttackSelection): boolean {
+  return Boolean(a && a.source === b.source && a.attackId === b.attackId);
 }
 
 export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
+  open,
   player,
   match,
-  tab,
+  isActive,
+  isAnimating,
   selectedAttack,
-  onChangeTab,
+  attackPreview,
+  onClose,
   onSelectAttack,
   onLaunchAttack,
-  onClose,
 }) => {
+  if (!open) return null;
+
   const hero = HEROES[player.heroId];
-  const heroMoves = getHeroAttacks(player.heroId);
-  const isTurn = match.activeSlot === player.slot && match.phase !== 'victory';
-  const onCooldown = player.attackCooldownTurns > 0;
-  const canAttackNow =
-    isTurn &&
-    !player.isAi &&
-    match.phase === 'pre_roll' &&
-    !match.hasAttackedThisTurn &&
-    !onCooldown &&
-    player.frozenTurns === 0;
-
-  const preview =
-    canAttackNow && selectedAttack
-      ? previewAttackOutcome(match, player.slot, selectedAttack)
-      : null;
-
-  const isSelectedHeroMove = (id: string) =>
-    selectedAttack?.source === 'hero' && selectedAttack.attackId === id;
-  const isSelectedVaultMove = (idx: number, id: string) =>
-    selectedAttack?.source === 'vault' &&
-    selectedAttack.vaultIndex === idx &&
-    selectedAttack.attackId === id;
+  const heroAttacks = getHeroAttacks(player.heroId);
+  const readyCount = heroAttacks.filter((a) => player.xp >= a.xpCost).length;
+  const isCooldownActive = player.attackCooldown > 0;
+  const isFrozen = player.skipTurns > 0;
+  const isP1 = player.index === 0;
+  const canLaunch =
+    isActive &&
+    !player.isAI &&
+    !isAnimating &&
+    match.phase === 'idle' &&
+    !isCooldownActive &&
+    !isFrozen;
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="mobile-power-drawer-title"
+      className="fixed inset-0 z-50 xl:hidden flex items-end justify-center bg-black/75 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-[2px] lg:hidden"
+      data-testid="mobile-attacks-drawer"
     >
       <div
-        data-testid="mobile-power-drawer"
+        className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-t-2xl border-t-2 border-x border-white/15 bg-[#0C111C] shadow-[0_-16px_60px_rgba(0,0,0,0.85)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[78vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border-t border-white/15 bg-[#101724] shadow-2xl"
       >
-        {/* Drag Handle */}
-        <div className="flex justify-center pt-2.5 pb-1">
-          <div className="h-1.5 w-10 rounded-full bg-slate-700" aria-hidden="true" />
-        </div>
-
         {/* Drawer Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 pb-3">
+        <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#111826]">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src={hero.image}
+              src={hero.avatar}
               alt={hero.name}
-              referrerPolicy="no-referrer"
-              className="h-10 w-10 shrink-0 rounded-lg border border-white/20 object-cover object-top"
+              draggable={false}
+              className={`h-10 w-10 rounded-lg object-cover object-top border-2 shrink-0 ${
+                isP1 ? 'border-amber-400' : 'border-sky-400'
+              }`}
             />
             <div className="min-w-0">
-              <h2
-                id="mobile-power-drawer-title"
-                className="font-display truncate text-xl font-extrabold leading-none tracking-wide text-white"
-              >
-                {hero.name} · Power Vault
-              </h2>
-              <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
-                <span className="font-mono-num flex items-center gap-0.5 font-bold text-amber-300">
-                  <Zap className="h-3 w-3" />
-                  {player.xp}/{player.maxXp} XP
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num text-slate-300">
-                  {player.hp}/{player.maxHp} HP
+              <div className="flex items-center gap-2">
+                <h3 className="font-display text-lg font-bold tracking-wide text-white truncate">
+                  {hero.name} Attacks
+                </h3>
+                <span className="rounded bg-rose-500/20 border border-rose-400/35 px-2 py-0.5 font-mono-num text-[10px] font-bold text-rose-200">
+                  {readyCount}/4 Ready
                 </span>
               </div>
+              <p
+                className={`font-mono-num text-[11px] font-bold ${
+                  isP1 ? 'text-amber-300' : 'text-sky-300'
+                }`}
+              >
+                Power XP: {player.xp} / {player.maxXp}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close power drawer"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#161F30] text-slate-300 hover:text-white cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#172030] text-slate-300 hover:text-white cursor-pointer"
+            aria-label="Close attacks drawer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Segmented Tab Switch */}
-        <div className="grid grid-cols-2 gap-1.5 bg-[#0C121D] p-2 border-b border-white/[0.06]">
-          <button
-            type="button"
-            onClick={() => onChangeTab('attacks')}
-            className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              tab === 'attacks'
-                ? 'bg-red-500/20 text-red-200 border border-red-400/50'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Swords className="h-3.5 w-3.5" />
-            Attacks ({heroMoves.filter((m) => player.xp >= m.xpCost).length + player.attacks.length} Ready)
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeTab('defenses')}
-            className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              tab === 'defenses'
-                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Shield className="h-3.5 w-3.5" />
-            Auto-Defenses ({player.defenses.length}/{MAX_DEFENSE_SLOTS})
-          </button>
-        </div>
+        {/* Status Warning Banner if Cooldown / Frozen / Not Your Turn */}
+        {(!isActive || isCooldownActive || isFrozen) && (
+          <div className="px-4 py-2 bg-amber-950/50 border-b border-amber-400/30 text-xs font-semibold text-amber-200">
+            {isFrozen
+              ? '❄️ Stunned! Skip your next roll before attacking.'
+              : isCooldownActive
+              ? `⏳ Attack Cooldown active (${player.attackCooldown}/${ATTACK_COOLDOWN_TURNS} turns remaining).`
+              : `Wait for ${hero.name}'s turn to launch an attack.`}
+          </div>
+        )}
 
-        {/* Scrollable Content */}
-        <div className="flex-1 space-y-2 overflow-y-auto p-3.5">
-          {tab === 'attacks' ? (
-            <>
-              <p className="text-[11px] text-slate-400">
-                {onCooldown ? (
-                  <span className="font-semibold text-amber-300">
-                    Attack cooldown: wait {player.attackCooldownTurns} more turn
-                    {player.attackCooldownTurns > 1 ? 's' : ''} before your next attack.
+        {/* Hero Attacks List */}
+        <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+          {heroAttacks.map((atk) => {
+            const unlocked = player.xp >= atk.xpCost;
+            const sel: AttackSelection = { source: 'hero', attackId: atk.id };
+            const isSelected = sameSelection(selectedAttack, sel);
+            const usable = canLaunch && unlocked;
+
+            return (
+              <button
+                key={atk.id}
+                type="button"
+                disabled={!usable}
+                onClick={() => onSelectAttack(isSelected ? null : sel)}
+                data-testid={`drawer-attack-${atk.id}`}
+                className={`w-full rounded-xl border p-3 text-left transition-all ${
+                  isSelected
+                    ? 'bg-rose-950/60 border-rose-400'
+                    : unlocked
+                    ? 'bg-[#121926] border-white/12 hover:border-rose-400/50'
+                    : 'bg-[#0A0F18] border-white/[0.06] opacity-55'
+                } ${usable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xl shrink-0">{atk.icon}</span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{atk.name}</div>
+                      <div className="mt-0.5 flex items-center gap-2 font-mono-num text-xs font-semibold">
+                        <span className="text-rose-300">-{atk.damage} HP</span>
+                        <span className="text-amber-300">-{atk.knockback} Tiles</span>
+                        {atk.skipTurn && <span className="text-cyan-300">❄️ Stun</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-md px-2 py-1 font-mono-num text-xs font-bold shrink-0 ${
+                      unlocked
+                        ? 'bg-amber-400/20 text-amber-200 border border-amber-400/35'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {atk.xpCost} XP
                   </span>
-                ) : canAttackNow ? (
-                  'Select any unlocked attack before rolling your dice:'
-                ) : isTurn && match.hasAttackedThisTurn ? (
-                  'Already attacked this turn — close drawer and tap your 3D die!'
-                ) : (
-                  'Attacks can be fired before rolling on your turn.'
-                )}
-              </p>
-
-              {/* Hero XP Attacks */}
-              {heroMoves.map((move) => {
-                const unlocked = player.xp >= move.xpCost;
-                const selected = isSelectedHeroMove(move.id);
-                const effDmg = getEffectiveAttackDamage(player, move.id);
-                const clickable = unlocked && canAttackNow;
-                const needed = Math.max(0, move.xpCost - player.xp);
-
-                return (
-                  <button
-                    key={move.id}
-                    type="button"
-                    disabled={!clickable}
-                    onClick={() =>
-                      clickable &&
-                      onSelectAttack(
-                        selected ? null : { source: 'hero', attackId: move.id }
-                      )
-                    }
-                    className={`flex min-h-[54px] w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all ${
-                      selected
-                        ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50 cursor-pointer'
-                        : clickable
-                        ? 'border-red-500/45 bg-red-950/25 active:scale-[0.99] cursor-pointer'
-                        : unlocked
-                        ? 'border-emerald-400/25 bg-emerald-950/15 opacity-80 cursor-default'
-                        : 'border-white/[0.06] bg-[#0B101A] opacity-55 cursor-not-allowed'
-                    }`}
-                  >
-                    <PowerSticker id={move.sticker} className="h-8 w-8 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-bold text-slate-100">
-                          {move.name}
-                        </span>
-                        <span
-                          className={`font-mono-num shrink-0 text-[11px] font-bold ${
-                            unlocked ? 'text-emerald-300' : 'text-slate-500'
-                          }`}
-                        >
-                          {unlocked ? (
-                            `${move.xpCost} XP`
-                          ) : (
-                            <span className="inline-flex items-center gap-0.5">
-                              <Lock className="h-3 w-3" />+{needed} XP
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-400">
-                        -{effDmg} HP
-                        {move.knockback > 0 ? ` · -${move.knockback} tiles` : ''}
-                        {move.freezeTurns > 0 ? ' · Skip 1 Turn' : ''}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-
-              {/* Bonus Board Attack Cards */}
-              {player.attacks.map((atkId, idx) => {
-                const atk = ATTACK_POWERS[atkId];
-                if (!atk) return null;
-                const selected = isSelectedVaultMove(idx, atk.id);
-                const effDmg = getEffectiveAttackDamage(player, atk.id);
-
-                return (
-                  <button
-                    key={`${atkId}-${idx}`}
-                    type="button"
-                    disabled={!canAttackNow}
-                    onClick={() =>
-                      canAttackNow &&
-                      onSelectAttack(
-                        selected
-                          ? null
-                          : { source: 'vault', vaultIndex: idx, attackId: atk.id }
-                      )
-                    }
-                    className={`flex min-h-[54px] w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all ${
-                      selected
-                        ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50 cursor-pointer'
-                        : canAttackNow
-                        ? 'border-amber-400/40 bg-amber-950/20 active:scale-[0.99] cursor-pointer'
-                        : 'border-white/10 bg-[#0B101A] opacity-65 cursor-default'
-                    }`}
-                  >
-                    <PowerSticker id={atk.sticker} className="h-8 w-8 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-bold text-amber-100">
-                          {atk.name}
-                        </span>
-                        <span className="font-mono-num shrink-0 text-[11px] font-bold text-emerald-300">
-                          FREE CARD
-                        </span>
-                      </div>
-                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-400">
-                        -{effDmg} HP
-                        {atk.knockback > 0 ? ` · -${atk.knockback} tiles` : ''}
-                        {atk.freezeTurns > 0 ? ' · Skip 1 Turn' : ''}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </>
-          ) : (
-            <>
-              <p className="text-[11px] text-slate-400">
-                Your strongest equipped defense triggers automatically whenever your rival attacks.
-              </p>
-              {player.defenses.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-slate-500">
-                  No auto-defenses equipped yet. Land on rare blue shield tiles to collect them.
                 </div>
-              ) : (
-                player.defenses.map((defId, idx) => {
-                  const def = DEFENSE_POWERS[defId];
-                  if (!def) return null;
-                  return (
-                    <div
-                      key={`${defId}-${idx}`}
-                      className="flex items-center gap-3 rounded-xl border border-sky-400/35 bg-sky-950/20 px-3 py-2.5"
-                    >
-                      <PowerSticker id={def.sticker} className="h-8 w-8 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-100">{def.name}</div>
-                        <div className="text-[11px] text-sky-300/90">{def.description}</div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </>
-          )}
+                <p className="text-xs text-slate-300 mt-1.5 leading-snug">{atk.description}</p>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Sticky Live Attack Confirmation Footer inside Mobile Drawer */}
-        {tab === 'attacks' && preview && selectedAttack && (
-          <div className="border-t border-amber-400/40 bg-[#171622] p-3.5 space-y-2.5">
-            <div className="text-xs leading-snug">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-white">{preview.attack.name}</span>
-                <span className="font-mono-num font-bold text-red-300">
-                  -{preview.effectiveDamage} HP
+        {/* Live Preview & Launch Footer */}
+        {selectedAttack && attackPreview && canLaunch && (
+          <div className="p-4 border-t border-white/10 bg-[#111826] space-y-2.5">
+            <div className="rounded-lg bg-[#090D14] border border-white/10 p-2.5 text-xs">
+              <div className="flex items-center justify-between font-bold text-white">
+                <span>
+                  {attackPreview.attack.icon} {attackPreview.attack.name}
                 </span>
-                {preview.attack.knockback > 0 && (
-                  <span className="font-mono-num text-slate-300">
-                    Tile {preview.currentTargetPos} → {preview.projectedTargetPos}
-                  </span>
-                )}
+                <span className="font-mono-num text-rose-300">
+                  -{attackPreview.projectedDamage} HP · T{attackPreview.defenderStartTile} → T
+                  {attackPreview.defenderEndTile}
+                </span>
               </div>
-              {preview.landingWarning ? (
-                <p className="mt-1 font-semibold text-amber-300">{preview.landingWarning}</p>
-              ) : preview.landingAdvantage ? (
-                <p className="mt-1 font-semibold text-emerald-300">{preview.landingAdvantage}</p>
-              ) : (
-                <p className="mt-1 text-slate-400">
-                  Clean strike on Tile {preview.projectedTargetPos}
-                  {preview.defenderDefenseCount > 0
-                    ? ` · Rival has ${preview.defenderDefenseCount} auto-defense`
-                    : ''}
-                </p>
+              {attackPreview.advantageText && (
+                <p className="text-emerald-300 font-semibold mt-1">{attackPreview.advantageText}</p>
+              )}
+              {attackPreview.warningText && (
+                <p className="text-amber-300 font-semibold mt-1">⚠️ {attackPreview.warningText}</p>
               )}
             </div>
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <button
-                type="button"
-                data-testid="mobile-launch-attack-btn"
-                onClick={() => {
-                  onLaunchAttack(selectedAttack);
-                  onClose();
-                }}
-                className="h-11 rounded-xl bg-red-500 px-4 text-sm font-extrabold text-white transition-colors hover:bg-red-400 active:scale-[0.98] cursor-pointer"
-              >
-                Launch {preview.attack.name}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectAttack(null)}
-                className="h-11 rounded-xl border border-white/15 px-3.5 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onLaunchAttack(selectedAttack);
+                onClose();
+              }}
+              data-testid="drawer-launch-attack-btn"
+              className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-sm uppercase tracking-wider cursor-pointer"
+            >
+              <Swords className="h-4 w-4" />
+              Launch {attackPreview.attack.name}
+            </button>
           </div>
         )}
       </div>

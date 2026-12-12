@@ -1,1224 +1,1016 @@
 import {
+  ATTACK_COOLDOWN_TURNS,
   ATTACK_POWERS,
-  DEFENSE_POWERS,
-  getBoardTile,
-  getHeroAttacks,
-  getPowerDetails,
-  HAZARD_EFFECTS,
+  BOARD_COLS,
+  BOARD_SIZE,
+  HAZARD_POWERS,
   HEROES,
-  MAX_ATTACK_SLOTS,
-  MAX_DEFENSE_SLOTS,
-  MAX_HP,
   MAX_XP,
   SELF_POWER_UPS,
+  SPECIAL_TILE_MAP,
   WIN_TILE,
+  getHeroAttacks,
+  getSpecialTileDetails,
 } from './catalog';
 import {
-  ActionBanner,
+  AttackPower,
   AttackPreview,
   AttackSelection,
+  BattleLogEntry,
+  DiceMode,
   GameMode,
   HeroId,
   LastAttackOutcome,
   MatchState,
-  MoveStance,
   PlayerState,
 } from './types';
 
-/**
- * Maps tile number 1..100 to visual 10x10 grid coordinates (row 0 = top, col 0 = left).
- * Classic Snakes & Ladders Boustrophedon path:
- * - Tile 1 is bottom-left (row 9, col 0) -> Tile 10 is bottom-right (row 9, col 9)
- * - Tile 11 is (row 8, col 9) -> Tile 20 is (row 8, col 0)
- * - Tile 100 is top-left (row 0, col 0)
- */
-export function getTileCoordinates(tileNumber: number): { row: number; col: number } {
-  const clamped = Math.max(1, Math.min(100, Math.round(tileNumber)));
-  const zeroBased = clamped - 1;
-  const rowFromBottom = Math.floor(zeroBased / 10);
-  const colInRow = zeroBased % 10;
-  const isRightToLeft = rowFromBottom % 2 === 1;
-  const col = isRightToLeft ? 9 - colInRow : colInRow;
-  const row = 9 - rowFromBottom;
-  return { row, col };
+let logCounter = 1;
+let eventCounter = 1;
+let outcomeCounter = 1;
+
+function nextLogId(): string {
+  return `log_${Date.now()}_${logCounter++}`;
+}
+
+function nextEventId(): number {
+  return eventCounter++;
+}
+
+function nextOutcomeId(): number {
+  return outcomeCounter++;
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function clonePlayers(players: [PlayerState, PlayerState]): [PlayerState, PlayerState] {
+  return [{ ...players[0] }, { ...players[1] }];
+}
+
+function appendLog(
+  logs: BattleLogEntry[],
+  turn: number,
+  actorIndex: 0 | 1,
+  type: BattleLogEntry['type'],
+  message: string
+): BattleLogEntry[] {
+  const entry: BattleLogEntry = {
+    id: nextLogId(),
+    turn,
+    actorIndex,
+    type,
+    message,
+  };
+  return [entry, ...logs].slice(0, 45);
 }
 
 /**
- * Returns tile numbers ordered visually from top-left (row 0, col 0 = 100) to bottom-right (row 9, col 9 = 10).
+ * Compute Boustrophedon (Snakes & Ladders serpentine) 10x10 coordinates.
+ * Tile 1 is bottom-left (row 9, col 0), Tile 10 is bottom-right (row 9, col 9),
+ * Tile 11 is (row 8, col 9) going left to Tile 20 at (row 8, col 0),
+ * ... Tile 100 is top-left (row 0, col 0).
+ */
+export function getTileCoordinates(tile: number): {
+  row: number;
+  col: number;
+  xPercent: number;
+  yPercent: number;
+} {
+  const safeTile = clamp(tile, 1, BOARD_SIZE);
+  const zeroBased = safeTile - 1;
+  const rowFromBottom = Math.floor(zeroBased / BOARD_COLS);
+  const posInRow = zeroBased % BOARD_COLS;
+  const col = rowFromBottom % 2 === 0 ? posInRow : BOARD_COLS - 1 - posInRow;
+  const row = BOARD_COLS - 1 - rowFromBottom;
+
+  return {
+    row,
+    col,
+    xPercent: (col + 0.5) * (100 / BOARD_COLS),
+    yPercent: (row + 0.5) * (100 / BOARD_COLS),
+  };
+}
+
+/**
+ * Returns tile numbers in CSS Grid visual order (top-left to bottom-right).
  */
 export function getVisualBoardOrder(): number[] {
   const tiles: number[] = [];
-  for (let row = 0; row < 10; row++) {
-    const rowFromBottom = 9 - row;
-    const isRightToLeft = rowFromBottom % 2 === 1;
-    for (let col = 0; col < 10; col++) {
-      const colInRow = isRightToLeft ? 9 - col : col;
-      const tile = rowFromBottom * 10 + colInRow + 1;
-      tiles.push(tile);
+  for (let visualRow = 0; visualRow < BOARD_COLS; visualRow++) {
+    const rowFromBottom = BOARD_COLS - 1 - visualRow;
+    const base = rowFromBottom * BOARD_COLS;
+    if (rowFromBottom % 2 === 0) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        tiles.push(base + c + 1);
+      }
+    } else {
+      for (let c = BOARD_COLS - 1; c >= 0; c--) {
+        tiles.push(base + c + 1);
+      }
     }
   }
   return tiles;
 }
 
-function makePlayer(slot: 0 | 1, heroId: HeroId, isAi: boolean): PlayerState {
+/**
+ * Returns the visual arrow indicating path direction from a tile toward Tile 100.
+ */
+export function getPathDirectionArrow(tile: number): '→' | '←' | '↑' | '★' {
+  if (tile >= BOARD_SIZE) return '★';
+  const rowFromBottom = Math.floor((tile - 1) / BOARD_COLS);
+  const posInRow = (tile - 1) % BOARD_COLS;
+  if (posInRow === BOARD_COLS - 1) return '↑';
+  return rowFromBottom % 2 === 0 ? '→' : '←';
+}
+
+function createPlayer(index: 0 | 1, heroId: HeroId, isAI: boolean): PlayerState {
   const hero = HEROES[heroId];
-  const startingAttacks: string[] = heroId === 'batman' ? ['batarang_emp'] : [];
-  const startingDefenses: string[] = heroId === 'captain' ? ['vibranium_shield'] : [];
-  const startingXp = heroId === 'batman' ? 15 : 0;
   return {
-    slot,
-    name: slot === 0 ? `P1 · ${hero.name}` : isAi ? `CPU · ${hero.name}` : `P2 · ${hero.name}`,
+    index,
     heroId,
-    isAi,
-    position: 1,
-    hp: MAX_HP,
-    maxHp: MAX_HP,
-    xp: startingXp,
+    name: hero.name,
+    isAI,
+    tile: 1,
+    hp: hero.maxHp,
+    maxHp: hero.maxHp,
+    xp: heroId === 'batman' ? 25 : 0,
     maxXp: MAX_XP,
-    attacks: startingAttacks,
-    defenses: startingDefenses,
-    frozenTurns: 0,
-    attackCooldownTurns: 0,
+    attackCooldown: 0,
+    skipTurns: 0,
     signatureUsed: false,
-    spiderSenseReady: heroId === 'spider',
-    stats: {
-      rolls: 0,
-      damageDealt: 0,
-      attacksUsed: 0,
-      attacksBlocked: 0,
-      powerUpsTriggered: 0,
-      healthCollapses: 0,
-      xpEarned: startingXp,
-    },
+    damageDealt: 0,
+    attacksLanded: 0,
+    boostsTriggered: 0,
+    collapses: 0,
   };
 }
 
 export function createInitialMatch(
-  p1HeroId: HeroId,
-  p2HeroId: HeroId,
+  p1Hero: HeroId,
+  p2Hero: HeroId,
   mode: GameMode,
   diceModesEnabled = false
 ): MatchState {
+  const p1 = createPlayer(0, p1Hero, false);
+  const p2 = createPlayer(1, p2Hero, mode === 'ai');
+
   return {
     mode,
     diceModesEnabled,
     turnNumber: 1,
-    activeSlot: 0,
-    phase: 'pre_roll',
-    players: [makePlayer(0, p1HeroId, false), makePlayer(1, p2HeroId, mode === 'ai')],
+    activePlayerIndex: 0,
+    phase: 'idle',
+    players: [p1, p2],
+    selectedDiceMode: 'standard',
     lastRoll: null,
-    lastXpGain: null,
-    lastStance: 'standard',
-    hasAttackedThisTurn: false,
-    bonusRollPending: false,
-    lastAttackOutcome: null,
-    pendingPickup: null,
-    winnerSlot: null,
-    banner: {
-      id: 1,
-      tone: 'info',
-      title: `${HEROES[p1HeroId].name} Moves First`,
-      detail: 'Roll dice to charge Power XP & move — or unleash an unlocked attack before rolling!',
+    lastEventBanner: {
+      title: 'Race to Tile 100!',
+      detail: `${p1.name} starts first. Roll the dice, grab Boosts & Health, and unleash Hero Attacks!`,
+      tone: 'neutral',
+      id: nextEventId(),
     },
-    log: [
+    lastAttackOutcome: null,
+    winnerIndex: null,
+    logs: [
       {
-        id: 1,
+        id: nextLogId(),
         turn: 1,
-        tone: 'info',
-        message: `Match started: ${HEROES[p1HeroId].name} vs ${HEROES[p2HeroId].name}. Reach Tile 100 to win!`,
+        actorIndex: 0,
+        type: 'system',
+        message: `Match started: ${p1.name} vs ${p2.name}${p2.isAI ? ' (AI)' : ''}. First to Tile ${WIN_TILE} wins!`,
       },
     ],
-    nextEventId: 2,
   };
 }
 
-function clonePlayers(players: [PlayerState, PlayerState]): [PlayerState, PlayerState] {
-  return [
-    {
-      ...players[0],
-      attacks: [...players[0].attacks],
-      defenses: [...players[0].defenses],
-      stats: { ...players[0].stats },
-    },
-    {
-      ...players[1],
-      attacks: [...players[1].attacks],
-      defenses: [...players[1].defenses],
-      stats: { ...players[1].stats },
-    },
-  ];
+/**
+ * Pure helper to grant XP capped at maxXp.
+ */
+function addXp(player: PlayerState, amount: number): number {
+  const prev = player.xp;
+  player.xp = clamp(player.xp + amount, 0, player.maxXp);
+  return player.xp - prev;
 }
 
-function pushEvent(
-  state: MatchState,
-  tone: ActionBanner['tone'],
-  title: string,
-  detail: string,
-  sticker?: ActionBanner['sticker']
-): MatchState {
-  const id = state.nextEventId;
+/**
+ * Apply Captain America's 20% damage reduction passive.
+ */
+function applyDamageReduction(target: PlayerState, rawDamage: number): number {
+  if (rawDamage <= 0) return 0;
+  if (target.heroId === 'captain') {
+    return Math.max(1, Math.round(rawDamage * 0.8));
+  }
+  return rawDamage;
+}
+
+/**
+ * Compute HP damage and handle Health Collapse (50% progress loss + revive!).
+ */
+function applyDamageAndCheckCollapse(
+  target: PlayerState,
+  damage: number,
+  turnNumber: number,
+  logs: BattleLogEntry[]
+): { collapsed: boolean; collapseTile: number; logs: BattleLogEntry[] } {
+  target.hp = Math.max(0, target.hp - damage);
+  if (target.hp > 0) {
+    return { collapsed: false, collapseTile: target.tile, logs };
+  }
+
+  // Health Collapse! Lose 50% of current board position, revive with Second Wind
+  const prevTile = target.tile;
+  const collapseTile = Math.max(1, Math.floor(prevTile / 2));
+  target.tile = collapseTile;
+  target.collapses += 1;
+
+  if (target.heroId === 'goku') {
+    target.hp = Math.min(target.maxHp, 75);
+    addXp(target, 35);
+    logs = appendLog(
+      logs,
+      turnNumber,
+      target.index,
+      'collapse',
+      `⚡ HEALTH COLLAPSE! ${target.name} dropped from Tile ${prevTile} → ${collapseTile}, but Saiyan Zenkai revives them at 75 HP & +35 XP!`
+    );
+  } else {
+    target.hp = Math.min(target.maxHp, 60);
+    addXp(target, 20);
+    logs = appendLog(
+      logs,
+      turnNumber,
+      target.index,
+      'collapse',
+      `💀 HEALTH COLLAPSE! ${target.name} fell from Tile ${prevTile} → ${collapseTile} and revives with 60 HP & +20 XP!`
+    );
+  }
+
+  return { collapsed: true, collapseTile, logs };
+}
+
+export function setDiceMode(state: MatchState, mode: DiceMode): MatchState {
+  if (state.phase !== 'idle') return state;
+  if (!state.diceModesEnabled && mode !== 'standard') return state;
   return {
     ...state,
-    nextEventId: id + 1,
-    banner: { id, tone, title, detail, sticker },
-    log: [{ id, turn: state.turnNumber, tone, message: `${title}: ${detail}` }, ...state.log].slice(
-      0,
-      36
-    ),
+    selectedDiceMode: mode,
   };
 }
 
 /**
- * Computes how much Power XP a hero charges from a dice roll.
- * Higher dice rolls grant more XP (+ small random spark), and trailing by 12+ tiles adds an Underdog Bonus!
+ * Returns the exact XP-unlocked Hero Attacks ready right now for the player.
  */
-export function calculateRollXpGain(
-  dieFace: number,
-  activePos: number,
-  rivalPos: number,
+export function getReadyHeroAttacks(player: PlayerState): AttackPower[] {
+  return getHeroAttacks(player.heroId).filter((atk) => player.xp >= atk.xpCost);
+}
+
+/**
+ * Check whether the active player is allowed to launch an attack right now.
+ */
+export function canPlayerAttackNow(state: MatchState, playerIndex: 0 | 1): boolean {
+  if (state.phase !== 'idle' || state.activePlayerIndex !== playerIndex) return false;
+  const player = state.players[playerIndex];
+  if (player.skipTurns > 0) return false;
+  if (player.attackCooldown > 0) return false;
+  return getReadyHeroAttacks(player).length > 0;
+}
+
+/**
+ * Roll value generator (can accept fixedRoll for deterministic testing).
+ */
+export function rollDieValue(mode: DiceMode, rng: () => number = Math.random): number {
+  if (mode === 'precision') {
+    return Math.floor(rng() * 3) + 1; // 1..3
+  }
+  return Math.floor(rng() * 6) + 1; // 1..6
+}
+
+/**
+ * Resolve dice roll, movement, Hero Clash, Boost/Heal tiles, and Hazard tiles.
+ */
+export function resolveDiceMove(
+  state: MatchState,
+  fixedRawRoll?: number,
   rng: () => number = Math.random
-): number {
-  const clampedFace = Math.max(1, Math.min(6, Math.round(dieFace)));
-  const base = 6 + clampedFace * 3; // 9 (roll 1) .. 24 (roll 6)
-  const spark = Math.floor(rng() * 7); // 0..6 random XP spark
-  const underdogBonus = rivalPos - activePos >= 12 ? 6 : 0;
-  return base + spark + underdogBonus;
-}
-
-/**
- * Returns how many total attacks (unlocked hero XP attacks + free bonus vault cards) are currently usable.
- */
-export function countReadyAttacks(player: PlayerState): number {
-  const heroUnlocked = getHeroAttacks(player.heroId).filter((a) => player.xp >= a.xpCost).length;
-  return heroUnlocked + player.attacks.length;
-}
-
-/**
- * Health Collapse Rule:
- * If HP drops to <= 0, player immediately falls by 50% of current progress
- * (e.g., Tile 50 -> Tile 25) and revives with Second Wind HP (75 HP + 35 XP for Goku, 60 HP for others).
- */
-export function applyHealthCollapse(player: PlayerState): {
-  player: PlayerState;
-  collapsed: boolean;
-  previousPos: number;
-  droppedPos: number;
+): {
+  nextState: MatchState;
+  movePath: number[];
+  clashTriggered: boolean;
+  bonusRoll: boolean;
+  rawRoll: number;
 } {
-  if (player.hp > 0) {
+  if (state.phase !== 'idle') {
+    return { nextState: state, movePath: [], clashTriggered: false, bonusRoll: false, rawRoll: 1 };
+  }
+
+  const players = clonePlayers(state.players);
+  const activeIdx = state.activePlayerIndex;
+  const oppIdx: 0 | 1 = activeIdx === 0 ? 1 : 0;
+  const active = players[activeIdx];
+  const opponent = players[oppIdx];
+  let logs = [...state.logs];
+
+  // Handle frozen/skipped turn
+  if (active.skipTurns > 0) {
+    active.skipTurns -= 1;
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'system',
+      `❄️ ${active.name} was stunned and skipped their turn!`
+    );
+    const nextIdx = oppIdx;
+    const nextState: MatchState = {
+      ...state,
+      players,
+      logs,
+      lastAttackOutcome: null,
+      lastEventBanner: {
+        title: `${active.name} Stunned!`,
+        detail: `Turn skipped — ${opponent.name} is up next!`,
+        tone: 'hazard',
+        id: nextEventId(),
+      },
+    };
     return {
-      player,
-      collapsed: false,
-      previousPos: player.position,
-      droppedPos: player.position,
+      nextState: endTurn(nextState, nextIdx),
+      movePath: [active.tile],
+      clashTriggered: false,
+      bonusRoll: false,
+      rawRoll: 0,
     };
   }
 
-  const previousPos = player.position;
-  const droppedPos = Math.max(1, Math.floor(previousPos / 2));
-  const secondWindHp = player.heroId === 'goku' ? 75 : 60;
-  const zenkaiXp = player.heroId === 'goku' ? 35 : 15;
-  const nextXp = Math.min(player.maxXp, player.xp + zenkaiXp);
+  const diceMode: DiceMode = state.diceModesEnabled ? state.selectedDiceMode : 'standard';
+  const rawRoll = fixedRawRoll ?? rollDieValue(diceMode, rng);
+  let effectiveSteps = rawRoll;
+  let bannerTitle = `${active.name} rolled ${rawRoll}`;
+  let bannerDetail = '';
+  let bannerTone: NonNullable<MatchState['lastEventBanner']>['tone'] = 'neutral';
+  let bonusRoll = false;
+
+  // Apply Dice Stance effects if enabled
+  if (diceMode === 'dash') {
+    effectiveSteps = rawRoll + 2;
+    const selfCost = 5;
+    active.hp = Math.max(1, active.hp - selfCost);
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'move',
+      `⚡ Power Dash! ${active.name} spent 5 HP to boost roll ${rawRoll} → ${effectiveSteps} spaces.`
+    );
+  } else if (diceMode === 'precision') {
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'move',
+      `🎯 Precision Roll: ${active.name} moved accurately by ${effectiveSteps} spaces.`
+    );
+  } else {
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'move',
+      `🎲 ${active.name} rolled a ${rawRoll}!`
+    );
+  }
+
+  // Charge Power XP from every dice roll!
+  const passiveXp = active.heroId === 'spider' || active.heroId === 'batman' ? 3 : 0;
+  const rollXp = rawRoll * 3 + 4 + passiveXp;
+  const gainedXp = addXp(active, rollXp);
+
+  // Build step-by-step path
+  const startTile = active.tile;
+  const targetTile = clamp(startTile + effectiveSteps, 1, WIN_TILE);
+  const movePath: number[] = [];
+  for (let t = startTile + 1; t <= targetTile; t++) {
+    movePath.push(t);
+  }
+  active.tile = targetTile;
+  bannerDetail = `Moved ${startTile} → ${targetTile} (+${gainedXp} XP).`;
+
+  // Check instant victory on Tile 100
+  if (active.tile >= WIN_TILE) {
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'system',
+      `🏆 ${active.name} reached Tile ${WIN_TILE} and won the battle!`
+    );
+    return {
+      nextState: {
+        ...state,
+        players,
+        phase: 'victory',
+        winnerIndex: activeIdx,
+        lastAttackOutcome: null,
+        lastRoll: {
+          raw: rawRoll,
+          effective: effectiveSteps,
+          mode: diceMode,
+          playerIndex: activeIdx,
+          bonusRollGranted: false,
+        },
+        lastEventBanner: {
+          title: `${active.name} Wins!`,
+          detail: `Reached Tile ${WIN_TILE} and claimed victory!`,
+          tone: 'victory',
+          id: nextEventId(),
+        },
+        logs,
+      },
+      movePath,
+      clashTriggered: false,
+      bonusRoll: false,
+      rawRoll,
+    };
+  }
+
+  // Hero Clash: landing directly on opponent's tile knocks them back 2 & deals 10 HP!
+  let clashTriggered = false;
+  if (active.tile === opponent.tile && active.tile > 1) {
+    clashTriggered = true;
+    const clashDmg = applyDamageReduction(opponent, 10);
+    const prevOppTile = opponent.tile;
+    opponent.tile = Math.max(1, opponent.tile - 2);
+    active.damageDealt += clashDmg;
+    const res = applyDamageAndCheckCollapse(opponent, clashDmg, state.turnNumber, logs);
+    logs = res.logs;
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'attack',
+      `💥 HERO CLASH! ${active.name} bumped ${opponent.name} (${prevOppTile} → ${opponent.tile}) for ${clashDmg} HP!`
+    );
+    bannerTitle = `HERO CLASH!`;
+    bannerDetail = `${active.name} collided with ${opponent.name}: -${clashDmg} HP & knocked back to Tile ${opponent.tile}!`;
+    bannerTone = 'attack';
+  }
+
+  // Resolve special tile (ONLY 'self' Boost/Heal or 'hazard' HP Loss/Drop!)
+  const special = SPECIAL_TILE_MAP[active.tile];
+  if (special) {
+    if (special.category === 'self') {
+      const power = SELF_POWER_UPS[special.powerId];
+      if (power) {
+        active.boostsTriggered += 1;
+        const parts: string[] = [];
+
+        if (power.healHp) {
+          const before = active.hp;
+          active.hp = Math.min(active.maxHp, active.hp + power.healHp);
+          const healed = active.hp - before;
+          parts.push(`+${healed > 0 ? healed : power.healHp} HP`);
+        }
+        if (power.cleanseFreeze && active.skipTurns > 0) {
+          active.skipTurns = 0;
+          parts.push('Freeze cleansed');
+        }
+        if (power.xpBonus) {
+          const bonusXp = addXp(active, power.xpBonus);
+          if (bonusXp > 0) parts.push(`+${bonusXp} XP`);
+        }
+        if (power.advanceSpaces) {
+          const fromTile = active.tile;
+          const boostedTile = clamp(active.tile + power.advanceSpaces, 1, WIN_TILE);
+          for (let t = fromTile + 1; t <= boostedTile; t++) {
+            movePath.push(t);
+          }
+          active.tile = boostedTile;
+          parts.push(`Warped ${fromTile} → ${boostedTile} (+${power.advanceSpaces})`);
+        }
+        if (power.bonusRoll) {
+          bonusRoll = true;
+          parts.push('Bonus Roll!');
+        }
+
+        logs = appendLog(
+          logs,
+          state.turnNumber,
+          activeIdx,
+          'boost',
+          `${power.icon} ${active.name} landed on ${power.name}: ${parts.join(', ')}.`
+        );
+        bannerTitle = `${power.icon} ${power.name}!`;
+        bannerDetail = parts.join(' • ');
+        bannerTone = 'boost';
+
+        // Check victory via warp boost (e.g. +20 / +15 / +10 into Tile 100!)
+        if (active.tile >= WIN_TILE) {
+          logs = appendLog(
+            logs,
+            state.turnNumber,
+            activeIdx,
+            'system',
+            `🏆 ${active.name} warped straight to Tile ${WIN_TILE} and won!`
+          );
+          return {
+            nextState: {
+              ...state,
+              players,
+              phase: 'victory',
+              winnerIndex: activeIdx,
+              lastAttackOutcome: null,
+              lastRoll: {
+                raw: rawRoll,
+                effective: effectiveSteps,
+                mode: diceMode,
+                playerIndex: activeIdx,
+                bonusRollGranted: false,
+              },
+              lastEventBanner: {
+                title: `${active.name} Wins!`,
+                detail: `${power.name} carried them to Tile ${WIN_TILE}!`,
+                tone: 'victory',
+                id: nextEventId(),
+              },
+              logs,
+            },
+            movePath,
+            clashTriggered,
+            bonusRoll: false,
+            rawRoll,
+          };
+        }
+      }
+    } else if (special.category === 'hazard') {
+      const hazard = HAZARD_POWERS[special.powerId];
+      if (hazard) {
+        let hazardDmg = hazard.damage;
+        if (active.heroId === 'spider') {
+          hazardDmg = Math.max(5, hazardDmg - 5);
+        }
+        hazardDmg = applyDamageReduction(active, hazardDmg);
+
+        const fromTile = active.tile;
+        if (hazard.knockback > 0) {
+          active.tile = Math.max(1, active.tile - hazard.knockback);
+          movePath.push(active.tile);
+        }
+
+        const collapseRes = applyDamageAndCheckCollapse(active, hazardDmg, state.turnNumber, logs);
+        logs = collapseRes.logs;
+
+        if (collapseRes.collapsed) {
+          movePath.push(collapseRes.collapseTile);
+          bannerTitle = `💀 HEALTH COLLAPSE!`;
+          bannerDetail = `${hazard.name} dropped ${active.name} to Tile ${collapseRes.collapseTile}! Revived with Second Wind.`;
+          bannerTone = 'collapse';
+        } else {
+          const dropNote =
+            hazard.knockback > 0 ? ` & fell ${fromTile} → ${active.tile}` : '';
+          logs = appendLog(
+            logs,
+            state.turnNumber,
+            activeIdx,
+            'hazard',
+            `${hazard.icon} ${active.name} hit ${hazard.name}: -${hazardDmg} HP${dropNote}!`
+          );
+          bannerTitle = `${hazard.icon} ${hazard.name}!`;
+          bannerDetail = `-${hazardDmg} HP${dropNote}.`;
+          bannerTone = 'hazard';
+        }
+      }
+    }
+  }
+
+  // Rolling a 6 grants a thrilling Bonus Roll (if not already granted and didn't collapse)
+  if (!bonusRoll && rawRoll === 6 && bannerTone !== 'collapse') {
+    bonusRoll = true;
+    bannerDetail = `${bannerDetail} 🎲 Rolled 6 — Bonus Roll!`;
+  }
+
+  const updated: MatchState = {
+    ...state,
+    players,
+    selectedDiceMode: 'standard',
+    lastAttackOutcome: null,
+    lastRoll: {
+      raw: rawRoll,
+      effective: effectiveSteps,
+      mode: diceMode,
+      playerIndex: activeIdx,
+      bonusRollGranted: bonusRoll,
+    },
+    lastEventBanner: {
+      title: bannerTitle,
+      detail: bannerDetail,
+      tone: bannerTone,
+      id: nextEventId(),
+    },
+    logs,
+  };
+
+  if (bonusRoll) {
+    return {
+      nextState: updated,
+      movePath,
+      clashTriggered,
+      bonusRoll: true,
+      rawRoll,
+    };
+  }
 
   return {
-    player: {
-      ...player,
-      position: droppedPos,
-      hp: secondWindHp,
-      xp: nextXp,
-      stats: {
-        ...player.stats,
-        healthCollapses: player.stats.healthCollapses + 1,
-        xpEarned: player.stats.xpEarned + zenkaiXp,
-      },
-    },
-    collapsed: true,
-    previousPos,
-    droppedPos,
+    nextState: endTurn(updated, oppIdx),
+    movePath,
+    clashTriggered,
+    bonusRoll: false,
+    rawRoll,
   };
 }
 
-export function getEffectiveAttackDamage(attacker: PlayerState, attackId: string): number {
-  const attack = ATTACK_POWERS[attackId];
-  if (!attack) return 0;
-  const thorBonus = attacker.heroId === 'thor' ? 5 : 0;
-  return attack.damage + thorBonus;
-}
-
 /**
- * Computes tactical attack forecast so the attacker can see the exact mind-game trade-off:
- * Will knocking the rival back land them on a Power Boost or Pickup tile?
- * Will it trigger a Health Collapse?
+ * Preview the exact outcome of launching a Hero Attack before confirming.
  */
 export function previewAttackOutcome(
   state: MatchState,
-  attackerSlot: 0 | 1,
   selection: AttackSelection
 ): AttackPreview | null {
+  const attackerIdx = state.activePlayerIndex;
+  const defenderIdx: 0 | 1 = attackerIdx === 0 ? 1 : 0;
+  const attacker = state.players[attackerIdx];
+  const defender = state.players[defenderIdx];
+
   const attack = ATTACK_POWERS[selection.attackId];
-  if (!attack) return null;
-  const defenderSlot: 0 | 1 = attackerSlot === 0 ? 1 : 0;
-  const attacker = state.players[attackerSlot];
-  const defender = state.players[defenderSlot];
+  if (!attack || attack.heroId !== attacker.heroId) return null;
 
-  const xpCost = selection.source === 'hero' ? attack.xpCost : 0;
-  const effectiveDamage = getEffectiveAttackDamage(attacker, selection.attackId);
-  const projectedTargetPos = Math.max(1, defender.position - attack.knockback);
-  const projectedTargetHp = defender.hp - effectiveDamage;
-  const triggersCollapse = projectedTargetHp <= 0;
-  const collapsePos = triggersCollapse ? Math.max(1, Math.floor(projectedTargetPos / 2)) : null;
+  const rawDamage = attack.damage + (attacker.heroId === 'thor' ? 5 : 0);
+  const projectedDamage = applyDamageReduction(defender, rawDamage);
+  const projectedKnockback = attack.knockback;
 
-  const finalCheckTile = collapsePos ?? projectedTargetPos;
-  const tile = getBoardTile(finalCheckTile);
-  const special = attack.knockback > 0 || triggersCollapse ? tile.special ?? null : null;
-  const details = special ? getPowerDetails(special) : null;
+  const knockbackTile = Math.max(1, defender.tile - projectedKnockback);
+  const defenderEndHp = Math.max(0, defender.hp - projectedDamage);
+  const willCollapse = defenderEndHp <= 0;
+  const collapseTile = willCollapse ? Math.max(1, Math.floor(knockbackTile / 2)) : null;
+  const defenderEndTile = collapseTile ?? knockbackTile;
 
-  let landingWarning: string | null = null;
-  let landingAdvantage: string | null = null;
+  const landingSpecial = getSpecialTileDetails(defenderEndTile);
+  const landingTileCategory = landingSpecial?.category ?? null;
+  const landingTileName = landingSpecial?.power?.name ?? null;
 
-  if (special && details) {
-    if (special.category === 'self') {
-      landingWarning = `Risk! Tile ${finalCheckTile} gives rival ${details.name}.`;
-    } else if (special.category === 'attack') {
-      landingWarning = `Risk! Tile ${finalCheckTile} arms rival with ${details.name}.`;
-    } else if (special.category === 'defense') {
-      landingWarning = `Risk! Tile ${finalCheckTile} gives rival ${details.name}.`;
-    } else if (special.category === 'hazard') {
-      landingAdvantage = `Combo! Tile ${finalCheckTile} drops rival into ${details.name}!`;
-    }
-  } else if (triggersCollapse) {
-    landingAdvantage = `Health Collapse! Rival drops 50% back to Tile ${collapsePos}!`;
-  } else if (attack.freezeTurns > 0) {
-    landingAdvantage = `Skip Turn! Rival misses their next dice roll.`;
+  let warningText: string | null = null;
+  let advantageText: string | null = null;
+
+  if (willCollapse) {
+    advantageText = `Triggers HEALTH COLLAPSE — rival drops to Tile ${defenderEndTile}!`;
+  } else if (landingTileCategory === 'self') {
+    warningText = `Caution: knocks rival onto ${landingTileName} (Tile ${defenderEndTile})!`;
+  } else if (landingTileCategory === 'hazard') {
+    advantageText = `Knocks rival straight onto ${landingTileName} (Tile ${defenderEndTile})!`;
+  } else if (attack.skipTurn) {
+    advantageText = `Stuns ${defender.name} so they skip their next turn!`;
   }
 
   return {
     attack,
-    source: selection.source,
-    xpCost,
-    effectiveDamage,
-    currentTargetPos: defender.position,
-    projectedTargetPos,
-    projectedTargetHp,
-    triggersCollapse,
-    collapsePos,
-    landingTileSpecial: special,
-    landingWarning,
-    landingAdvantage,
-    defenderDefenseCount: defender.defenses.length,
+    attackerIndex: attackerIdx,
+    defenderIndex: defenderIdx,
+    xpCost: attack.xpCost,
+    projectedDamage,
+    projectedKnockback,
+    defenderStartTile: defender.tile,
+    defenderEndTile,
+    defenderStartHp: defender.hp,
+    defenderEndHp,
+    willCollapse,
+    collapseTile,
+    landingTileCategory,
+    landingTileName,
+    warningText,
+    advantageText,
   };
 }
 
-export function rollDiceForStance(
-  stance: MoveStance,
-  rng: () => number = Math.random
-): { dieFace: number; steps: number; hpCost: number } {
-  if (stance === 'precision') {
-    const face = Math.floor(rng() * 3) + 1; // 1..3
-    return { dieFace: face, steps: face, hpCost: 0 };
-  }
-  const face = Math.floor(rng() * 6) + 1; // 1..6
-  if (stance === 'power_dash') {
-    return { dieFace: face, steps: face + 2, hpCost: 10 };
-  }
-  return { dieFace: face, steps: face, hpCost: 0 };
-}
-
 /**
- * Automatically selects the strongest available Defense card in the defender's vault
- * against an incoming attack!
+ * Launch a Hero Attack directly — reduces rival HP, knocks rival down positions,
+ * triggers Health Collapse at 0 HP, and sets a 2-turn cooldown!
  */
-export function selectBestDefenseIndex(
-  defender: PlayerState,
-  effectiveDamage: number,
-  knockback: number,
-  freezeTurns: number
-): number | null {
-  if (defender.defenses.length === 0) return null;
-
-  let bestIdx = 0;
-  let bestScore = -1;
-
-  defender.defenses.forEach((defId, idx) => {
-    const def = DEFENSE_POWERS[defId];
-    if (!def) return;
-
-    let score = 0;
-    const damageSaved = Math.round(effectiveDamage * def.damageReduction);
-    score += damageSaved * 2;
-    if (def.blocksKnockback && knockback > 0) score += knockback * 4;
-    if (def.blocksFreeze && freezeTurns > 0) score += 28;
-    if (def.reflectsAttack) {
-      // Mirror Dimension shines brightest against heavy hits, knockbacks, or stuns
-      score += effectiveDamage * 1.4 + knockback * 3 + freezeTurns * 20;
-    }
-    if (def.counterLeap) {
-      score += def.counterLeap * 6;
-    }
-    if (def.healAmount) {
-      const missingHp = Math.max(0, defender.maxHp - defender.hp);
-      score += Math.min(missingHp, def.healAmount) * 1.5;
-    }
-    // Prefer 100% block when attack would cause a Health Collapse
-    if (defender.hp - effectiveDamage <= 0 && def.damageReduction >= 1) {
-      score += 50;
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = idx;
-    }
-  });
-
-  return bestIdx;
-}
-
-/**
- * Resolves the tile effect when a player lands on `player.position`.
- */
-function resolveTileLanding(
+export function initiateAttack(
   state: MatchState,
-  targetSlot: 0 | 1,
-  endTurnAfter: boolean,
-  allowBonusRoll: boolean
+  selection: AttackSelection
 ): MatchState {
-  const players = clonePlayers(state.players);
-  const p = players[targetSlot];
-  const tile = getBoardTile(p.position);
-
-  if (p.position >= WIN_TILE) {
-    p.position = WIN_TILE;
-    return pushEvent(
-      {
-        ...state,
-        players,
-        phase: 'victory',
-        winnerSlot: targetSlot,
-      },
-      'self',
-      `${HEROES[p.heroId].name} Reaches Tile 100!`,
-      'Victory claimed at the Cosmic Summit!'
-    );
-  }
-
-  if (!tile.special) {
-    return { ...state, players, phase: 'pre_roll' };
-  }
-
-  const { category, powerId } = tile.special;
-
-  // 1. Self-Power-Up tile
-  if (category === 'self') {
-    const boost = SELF_POWER_UPS[powerId];
-    if (!boost) return { ...state, players, phase: 'pre_roll' };
-
-    const fromPos = p.position;
-    p.position = Math.min(WIN_TILE, p.position + boost.moveForward);
-    p.hp = Math.min(p.maxHp, p.hp + boost.healAmount);
-    if (boost.xpGain) {
-      p.xp = Math.min(p.maxXp, p.xp + boost.xpGain);
-      p.stats.xpEarned += boost.xpGain;
-    }
-    if (boost.cleanseFreeze) p.frozenTurns = 0;
-    p.stats.powerUpsTriggered += 1;
-
-    let nextState: MatchState = {
-      ...state,
-      players,
-      bonusRollPending: allowBonusRoll && Boolean(boost.bonusRoll) ? true : state.bonusRollPending,
-      phase: p.position >= WIN_TILE ? 'victory' : 'pre_roll',
-      winnerSlot: p.position >= WIN_TILE ? targetSlot : state.winnerSlot,
-    };
-
-    const parts: string[] = [];
-    if (boost.moveForward > 0) parts.push(`Tile ${fromPos} → ${p.position} (+${boost.moveForward})`);
-    if (boost.healAmount > 0) parts.push(`+${boost.healAmount} HP`);
-    if (boost.xpGain) parts.push(`+${boost.xpGain} XP`);
-    if (boost.bonusRoll && allowBonusRoll) parts.push('Bonus Roll earned!');
-
-    nextState = pushEvent(
-      nextState,
-      'self',
-      `${HEROES[p.heroId].name} · ${boost.name}`,
-      parts.join(' · '),
-      boost.sticker
-    );
-    return nextState;
-  }
-
-  // 2. Bonus Attack Pickup tile (0 XP free tactical card)
-  if (category === 'attack') {
-    const atk = ATTACK_POWERS[powerId];
-    if (!atk) return { ...state, players, phase: 'pre_roll' };
-
-    if (p.attacks.length < MAX_ATTACK_SLOTS) {
-      p.attacks.push(atk.id);
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'attack',
-        `${HEROES[p.heroId].name} Found Bonus ${atk.name}`,
-        `Free 0 XP card stored in Attacks (${p.attacks.length}/${MAX_ATTACK_SLOTS}). Use before rolling!`,
-        atk.sticker
-      );
-    }
-
-    if (p.isAi) {
-      let weakestIdx = 0;
-      let weakestScore = ATTACK_POWERS[p.attacks[0]]?.powerLevel ?? 999;
-      p.attacks.forEach((id, idx) => {
-        const lvl = ATTACK_POWERS[id]?.powerLevel ?? 999;
-        if (lvl < weakestScore) {
-          weakestScore = lvl;
-          weakestIdx = idx;
-        }
-      });
-      if (atk.powerLevel > weakestScore) {
-        p.attacks[weakestIdx] = atk.id;
-        return pushEvent(
-          { ...state, players, phase: 'pre_roll' },
-          'attack',
-          `${HEROES[p.heroId].name} Upgraded to ${atk.name}`,
-          `Swapped out weaker bonus card.`,
-          atk.sticker
-        );
-      }
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'info',
-        `${HEROES[p.heroId].name} Passed on ${atk.name}`,
-        `Bonus Attack slots already full (3/3).`
-      );
-    }
-
-    return pushEvent(
-      {
-        ...state,
-        players,
-        phase: 'inventory_full',
-        pendingPickup: {
-          playerSlot: targetSlot,
-          category: 'attack',
-          powerId: atk.id,
-          endTurnAfter,
-        },
-      },
-      'attack',
-      `Bonus Attack Slots Full — Found ${atk.name}`,
-      `Choose a slot to replace or keep your current 3 bonus attacks.`,
-      atk.sticker
-    );
-  }
-
-  // 3. Rare Defense Pickup tile (Auto-applied when attacked!)
-  if (category === 'defense') {
-    const def = DEFENSE_POWERS[powerId];
-    if (!def) return { ...state, players, phase: 'pre_roll' };
-
-    if (p.defenses.length < MAX_DEFENSE_SLOTS) {
-      p.defenses.push(def.id);
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'defense',
-        `${HEROES[p.heroId].name} Equipped ${def.name}`,
-        `Auto-defense armed (${p.defenses.length}/${MAX_DEFENSE_SLOTS}). Triggers automatically when attacked!`,
-        def.sticker
-      );
-    }
-
-    if (p.isAi) {
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'info',
-        `${HEROES[p.heroId].name} Kept Current Auto-Defenses`,
-        `Defense Vault already full (3/3).`
-      );
-    }
-
-    return pushEvent(
-      {
-        ...state,
-        players,
-        phase: 'inventory_full',
-        pendingPickup: {
-          playerSlot: targetSlot,
-          category: 'defense',
-          powerId: def.id,
-          endTurnAfter,
-        },
-      },
-      'defense',
-      `Defense Vault Full — Found ${def.name}`,
-      `Choose a slot to replace or keep your current 3 auto-defenses.`,
-      def.sticker
-    );
-  }
-
-  // 4. Hazard tile
-  if (category === 'hazard') {
-    const hazard = HAZARD_EFFECTS[powerId];
-    if (!hazard) return { ...state, players, phase: 'pre_roll' };
-
-    if (p.spiderSenseReady) {
-      p.spiderSenseReady = false;
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'defense',
-        `Spider-Sense Evaded ${hazard.name}!`,
-        `Spider-Man dodged all damage and knockback from Tile ${p.position}.`,
-        hazard.sticker
-      );
-    }
-
-    p.hp -= hazard.damage;
-    p.position = Math.max(1, p.position - hazard.knockback);
-    if (hazard.freezeTurns > 0) p.frozenTurns = Math.max(p.frozenTurns, hazard.freezeTurns);
-
-    const collapseCheck = applyHealthCollapse(p);
-    players[targetSlot] = collapseCheck.player;
-
-    if (collapseCheck.collapsed) {
-      return pushEvent(
-        { ...state, players, phase: 'pre_roll' },
-        'collapse',
-        `${HEROES[p.heroId].name} Health Collapse!`,
-        `${hazard.name} dropped HP to 0! Fell 50% from Tile ${collapseCheck.previousPos} → ${collapseCheck.droppedPos} and revived at ${collapseCheck.player.hp} HP.`,
-        hazard.sticker
-      );
-    }
-
-    const effects: string[] = [];
-    if (hazard.damage > 0) effects.push(`-${hazard.damage} HP`);
-    if (hazard.knockback > 0) effects.push(`back to Tile ${p.position}`);
-    if (hazard.freezeTurns > 0) effects.push('Frozen 1 turn');
-
-    return pushEvent(
-      { ...state, players, phase: 'pre_roll' },
-      'hazard',
-      `${HEROES[p.heroId].name} Hit ${hazard.name}!`,
-      effects.join(' · '),
-      hazard.sticker
-    );
-  }
-
-  return { ...state, players, phase: 'pre_roll' };
-}
-
-/**
- * Resolves a dice roll for the active player:
- * 1. Charges Power XP based on the rolled die face (+ underdog bonus if behind)
- * 2. Moves hero, resolves Hero Clash / tile effect
- * 3. Automatically advances turn to next player (since attacks happen BEFORE rolling!)
- */
-export function resolveDiceMove(
-  state: MatchState,
-  stance: MoveStance,
-  dieFace: number,
-  steps: number,
-  hpCost: number,
-  xpGainOverride?: number
-): MatchState {
-  if (state.phase !== 'pre_roll' && state.phase !== 'animating') return state;
+  if (state.phase !== 'idle') return state;
 
   const players = clonePlayers(state.players);
-  const activeSlot = state.activeSlot;
-  const rivalSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
-  const active = players[activeSlot];
-  const rival = players[rivalSlot];
+  const attackerIdx = state.activePlayerIndex;
+  const defenderIdx: 0 | 1 = attackerIdx === 0 ? 1 : 0;
+  const attacker = players[attackerIdx];
+  const defender = players[defenderIdx];
 
-  // If frozen, thaw and skip movement
-  if (active.frozenTurns > 0) {
-    active.frozenTurns -= 1;
-    const thawed = pushEvent(
-      { ...state, players, lastRoll: null, lastXpGain: null, lastAttackOutcome: null },
-      'hazard',
-      `${HEROES[active.heroId].name} Skipped Turn!`,
-      'Was stunned/frozen — thawed out and ready for next turn.'
-    );
-    return endTurn(thawed);
-  }
-
-  active.stats.rolls += 1;
-  if (hpCost > 0) {
-    active.hp = Math.max(1, active.hp - hpCost);
-  }
-
-  const startPos = active.position;
-  const xpGain =
-    xpGainOverride !== undefined
-      ? xpGainOverride
-      : calculateRollXpGain(dieFace, startPos, rival.position);
-
-  active.xp = Math.min(active.maxXp, active.xp + xpGain);
-  active.stats.xpEarned += xpGain;
-
-  const targetPos = Math.min(WIN_TILE, startPos + steps);
-  active.position = targetPos;
-
-  let nextState: MatchState = {
-    ...state,
-    players,
-    lastRoll: dieFace,
-    lastXpGain: xpGain,
-    lastStance: stance,
-    bonusRollPending: false,
-    lastAttackOutcome: null,
-  };
-
-  const stanceLabel =
-    stance === 'power_dash'
-      ? `Power Dash (+2, -${hpCost} HP)`
-      : stance === 'precision'
-      ? 'Precision Step'
-      : 'Standard Roll';
-
-  nextState = pushEvent(
-    nextState,
-    'info',
-    `${HEROES[active.heroId].name} Rolled ${dieFace} (+${xpGain} XP)`,
-    `${stanceLabel} · Tile ${startPos} → ${targetPos} · Power XP: ${active.xp}/${active.maxXp}.`
-  );
-
-  // Check instant victory at 100
-  if (targetPos >= WIN_TILE) {
-    return pushEvent(
-      { ...nextState, phase: 'victory', winnerSlot: activeSlot },
-      'self',
-      `${HEROES[active.heroId].name} Wins the Match!`,
-      'Reached Tile 100 at the Cosmic Summit!'
-    );
-  }
-
-  // Head-to-Head Hero Clash when landing on rival's exact tile (outside Tile 1)
-  if (targetPos > 1 && targetPos === rival.position) {
-    const clashPlayers = clonePlayers(nextState.players);
-    clashPlayers[rivalSlot].hp -= 10;
-    clashPlayers[rivalSlot].position = Math.max(1, clashPlayers[rivalSlot].position - 2);
-    clashPlayers[activeSlot].stats.damageDealt += 10;
-    const collapseCheck = applyHealthCollapse(clashPlayers[rivalSlot]);
-    clashPlayers[rivalSlot] = collapseCheck.player;
-
-    nextState = pushEvent(
-      { ...nextState, players: clashPlayers },
-      collapseCheck.collapsed ? 'collapse' : 'clash',
-      collapseCheck.collapsed
-        ? `Hero Clash Triggered Health Collapse!`
-        : `Hero Clash on Tile ${targetPos}!`,
-      collapseCheck.collapsed
-        ? `${HEROES[rival.heroId].name} dropped to 0 HP and fell to Tile ${collapseCheck.droppedPos}!`
-        : `${HEROES[active.heroId].name} slammed ${HEROES[rival.heroId].name} for 10 HP and -2 tiles!`
-    );
-  }
-
-  // Resolve tile special effect (endTurnAfter = true after rolling!)
-  nextState = resolveTileLanding(nextState, activeSlot, true, true);
-  if (nextState.phase === 'victory' || nextState.phase === 'inventory_full') {
-    return nextState;
-  }
-
-  // If Web-Sling Overdrive granted a bonus roll, return to pre_roll for same player!
-  if (nextState.bonusRollPending) {
-    return {
-      ...nextState,
-      bonusRollPending: false,
-      phase: 'pre_roll',
-    };
-  }
-
-  // Attacks must be used BEFORE rolling — so rolling finishes the turn cleanly!
-  return endTurn(nextState);
-}
-
-/**
- * Resolves a full-inventory replacement decision.
- */
-export function resolveInventorySwap(state: MatchState, replaceIndex: number | null): MatchState {
-  if (state.phase !== 'inventory_full' || !state.pendingPickup) return state;
-
-  const { playerSlot, category, powerId, endTurnAfter } = state.pendingPickup;
-  const players = clonePlayers(state.players);
-  const p = players[playerSlot];
-
-  let nextState: MatchState = {
-    ...state,
-    players,
-    pendingPickup: null,
-    phase: 'pre_roll',
-  };
-
-  if (replaceIndex !== null && replaceIndex >= 0 && replaceIndex < 3) {
-    if (category === 'attack') {
-      const removed = ATTACK_POWERS[p.attacks[replaceIndex]];
-      const added = ATTACK_POWERS[powerId];
-      p.attacks[replaceIndex] = powerId;
-      nextState = pushEvent(
-        nextState,
-        'attack',
-        `${HEROES[p.heroId].name} Equipped ${added.name}`,
-        `Replaced ${removed?.name ?? 'old card'} in Bonus Attacks.`,
-        added.sticker
-      );
-    } else {
-      const removed = DEFENSE_POWERS[p.defenses[replaceIndex]];
-      const added = DEFENSE_POWERS[powerId];
-      p.defenses[replaceIndex] = powerId;
-      nextState = pushEvent(
-        nextState,
-        'defense',
-        `${HEROES[p.heroId].name} Equipped ${added.name}`,
-        `Replaced ${removed?.name ?? 'old card'} in Auto-Defenses.`,
-        added.sticker
-      );
-    }
-  } else {
-    nextState = pushEvent(
-      nextState,
-      'info',
-      `${HEROES[p.heroId].name} Kept Existing Vault`,
-      'Discarded newly found power card.'
-    );
-  }
-
-  if (nextState.bonusRollPending) {
-    return { ...nextState, bonusRollPending: false, phase: 'pre_roll' };
-  }
-
-  if (endTurnAfter) {
-    return endTurn(nextState);
-  }
-
-  return nextState;
-}
-
-/**
- * Launches a Pre-Roll Attack (either an unlocked Hero XP Attack or a free Bonus Attack card).
- * If the defender holds any Defense cards, the BEST defense is AUTOMATICALLY applied immediately!
- */
-export function initiateAttack(state: MatchState, selection: AttackSelection): MatchState {
-  // Attacks MUST be used BEFORE rolling the dice!
-  if (state.phase !== 'pre_roll') return state;
-  if (state.hasAttackedThisTurn) return state;
-
-  const attackerSlot = state.activeSlot;
-  const defenderSlot: 0 | 1 = attackerSlot === 0 ? 1 : 0;
-  const players = clonePlayers(state.players);
-  const attacker = players[attackerSlot];
-  const defender = players[defenderSlot];
+  // Frozen/stunned players cannot launch attacks before skipping their turn
+  if (attacker.skipTurns > 0) return state;
 
   // Enforce 2-turn cooldown between attacks
-  if (attacker.attackCooldownTurns > 0) return state;
+  if (attacker.attackCooldown > 0) return state;
 
   const attack = ATTACK_POWERS[selection.attackId];
-  if (!attack) return state;
+  if (!attack || attack.heroId !== attacker.heroId) return state;
+  if (attacker.xp < attack.xpCost) return state;
 
-  // Validate & spend cost
-  if (selection.source === 'hero') {
-    if (!HEROES[attacker.heroId].heroAttacks.includes(attack.id)) return state;
-    if (attacker.xp < attack.xpCost) return state;
-    attacker.xp = Math.max(0, attacker.xp - attack.xpCost);
-  } else {
-    if (attacker.attacks[selection.vaultIndex] !== selection.attackId) return state;
-    attacker.attacks.splice(selection.vaultIndex, 1);
+  // Spend Power XP & set cooldown
+  attacker.xp = Math.max(0, attacker.xp - attack.xpCost);
+  attacker.attackCooldown = ATTACK_COOLDOWN_TURNS;
+
+  let logs = [...state.logs];
+  const defenderStartTile = defender.tile;
+
+  // Calculate damage (Thor +5 passive, Captain America -20% passive)
+  const rawDamage = attack.damage + (attacker.heroId === 'thor' ? 5 : 0);
+  const finalDamage = applyDamageReduction(defender, rawDamage);
+  const finalKnockback = attack.knockback;
+
+  // Knockback first
+  if (finalKnockback > 0) {
+    defender.tile = Math.max(1, defender.tile - finalKnockback);
   }
 
-  attacker.stats.attacksUsed += 1;
-  attacker.attackCooldownTurns = 2;
+  attacker.damageDealt += finalDamage;
+  attacker.attacksLanded += 1;
 
-  const effectiveDamage = getEffectiveAttackDamage(attacker, attack.id);
-  const knockback = attack.knockback;
-  const freezeTurns = attack.freezeTurns;
-  const stripDefense = Boolean(attack.stripDefense);
-  const fromTile = attacker.position;
-  const toTile = defender.position;
-  const outcomeId = state.nextEventId;
-
-  let nextState: MatchState = {
-    ...state,
-    players,
-    hasAttackedThisTurn: true,
-    phase: 'pre_roll',
-  };
-
-  // Automatic Best Defense Check!
-  const bestDefIdx = selectBestDefenseIndex(defender, effectiveDamage, knockback, freezeTurns);
-  const chosenDefenseId = bestDefIdx !== null ? defender.defenses[bestDefIdx] : null;
-  const defense = chosenDefenseId ? DEFENSE_POWERS[chosenDefenseId] : null;
-
-  if (defense && bestDefIdx !== null) {
-    defender.defenses.splice(bestDefIdx, 1);
-    defender.stats.attacksBlocked += 1;
-
-    // Case A: Mirror Dimension reflects back at attacker!
-    if (defense.reflectsAttack) {
-      const reflectedDamage = Math.round(effectiveDamage * 0.5);
-      attacker.hp -= reflectedDamage;
-      attacker.position = Math.max(1, attacker.position - knockback);
-      if (freezeTurns > 0) attacker.frozenTurns = Math.max(attacker.frozenTurns, freezeTurns);
-      defender.stats.damageDealt += reflectedDamage;
-
-      const collapseCheck = applyHealthCollapse(attacker);
-      players[attackerSlot] = collapseCheck.player;
-
-      const headline = `${HEROES[defender.heroId].name} Auto-Reflected!`;
-      const subline = collapseCheck.collapsed
-        ? `Mirror Dimension bounced ${reflectedDamage} HP & triggered a Health Collapse to Tile ${collapseCheck.droppedPos}!`
-        : `Mirror Dimension reflected ${reflectedDamage} HP${knockback > 0 ? ` & -${knockback} tiles` : ''}${freezeTurns > 0 ? ' & Skip Turn' : ''} back at ${HEROES[attacker.heroId].name}!`;
-
-      const lastAttackOutcome: LastAttackOutcome = {
-        id: outcomeId,
-        attackerSlot,
-        defenderSlot,
-        attackId: attack.id,
-        defenseUsedId: defense.id,
-        effectiveDamage: reflectedDamage,
-        outcome: 'reflected',
-        fromTile,
-        toTile,
-        headline,
-        subline,
-        boardCallout: `REFLECTED -${reflectedDamage} HP!`,
-      };
-
-      nextState = pushEvent(
-        { ...nextState, players, lastAttackOutcome },
-        collapseCheck.collapsed ? 'collapse' : 'defense',
-        headline,
-        subline,
-        defense.sticker
-      );
-
-      if (knockback > 0 && !collapseCheck.collapsed) {
-        nextState = resolveTileLanding(nextState, attackerSlot, false, false);
-      }
-      return nextState;
-    }
-
-    // Case B: Auto-Applied Shield / Dodge / Nanotech / Grapple
-    const finalDamage = Math.round(effectiveDamage * (1 - defense.damageReduction));
-    const finalKnockback = defense.blocksKnockback ? 0 : knockback;
-    const finalFreeze = defense.blocksFreeze ? 0 : freezeTurns;
-
-    defender.hp -= finalDamage;
-    attacker.stats.damageDealt += finalDamage;
-
-    if (defense.healAmount) {
-      defender.hp = Math.min(defender.maxHp, defender.hp + defense.healAmount);
-    }
-    if (defense.counterLeap) {
-      defender.position = Math.min(WIN_TILE, defender.position + defense.counterLeap);
-    }
-    if (finalKnockback > 0) {
-      defender.position = Math.max(1, defender.position - finalKnockback);
-    }
-    if (finalFreeze > 0) {
-      defender.frozenTurns = Math.max(defender.frozenTurns, finalFreeze);
-    }
-
-    const collapseCheck = applyHealthCollapse(defender);
-    players[defenderSlot] = collapseCheck.player;
-
-    const summary: string[] = [];
-    if (finalDamage === 0) summary.push('Blocked 100% damage');
-    else summary.push(`Reduced hit to ${finalDamage} HP`);
-    if (defense.healAmount) summary.push(`+${defense.healAmount} HP repaired`);
-    if (defense.counterLeap) summary.push(`counter-leaped to Tile ${defender.position}`);
-
-    const outcomeKind: LastAttackOutcome['outcome'] = defense.counterLeap
-      ? 'dodged'
-      : finalDamage === 0
-      ? 'blocked'
-      : 'mitigated';
-
-    const headline = `${HEROES[defender.heroId].name} Auto-Triggered ${defense.name}!`;
-    const subline = summary.join(' · ');
-    const boardCallout = defense.counterLeap
-      ? `DODGED! +${defense.counterLeap} TILES`
-      : finalDamage === 0
-      ? 'AUTO-BLOCKED!'
-      : `ABSORBED! -${finalDamage} HP`;
-
-    const lastAttackOutcome: LastAttackOutcome = {
-      id: outcomeId,
-      attackerSlot,
-      defenderSlot,
-      attackId: attack.id,
-      defenseUsedId: defense.id,
-      effectiveDamage: finalDamage,
-      outcome: outcomeKind,
-      fromTile,
-      toTile,
-      headline,
-      subline,
-      boardCallout,
-    };
-
-    nextState = pushEvent(
-      { ...nextState, players, lastAttackOutcome },
-      'defense',
-      headline,
-      subline,
-      defense.sticker
-    );
-
-    if (defender.position >= WIN_TILE) {
-      return pushEvent(
-        { ...nextState, phase: 'victory', winnerSlot: defenderSlot },
-        'self',
-        `${HEROES[defender.heroId].name} Counter-Leaped to Tile 100!`,
-        'Victory claimed on an Ultra Instinct dodge!'
-      );
-    }
-
-    return nextState;
+  // Apply stun/freeze
+  if (attack.skipTurn) {
+    defender.skipTurns += 1;
   }
 
-  // Case C: Unblocked Direct Hit
-  defender.hp -= effectiveDamage;
-  attacker.stats.damageDealt += effectiveDamage;
-  const oldPos = defender.position;
-  defender.position = Math.max(1, defender.position - knockback);
-  if (freezeTurns > 0) {
-    defender.frozenTurns = Math.max(defender.frozenTurns, freezeTurns);
+  const collapseRes = applyDamageAndCheckCollapse(defender, finalDamage, state.turnNumber, logs);
+  logs = collapseRes.logs;
+
+  const defenderEndTile = defender.tile;
+  const tileMovedText =
+    defenderStartTile !== defenderEndTile
+      ? `Tile ${defenderStartTile} → Tile ${defenderEndTile}`
+      : `Tile ${defenderEndTile}`;
+
+  let outcomeType: LastAttackOutcome['outcome'] = 'hit';
+  let headline = attack.name;
+  let detail = `-${finalDamage} HP & knocked back ${tileMovedText}!`;
+  let bannerTone: NonNullable<MatchState['lastEventBanner']>['tone'] = 'attack';
+
+  if (collapseRes.collapsed) {
+    outcomeType = 'collapse';
+    headline = `${attack.name} — COLLAPSE!`;
+    detail = `${defender.name} fell to 0 HP & crashed ${tileMovedText}!`;
+    bannerTone = 'collapse';
+  } else if (attack.skipTurn) {
+    outcomeType = 'frozen';
+    headline = `${attack.name} — STUNNED!`;
+    detail = `-${finalDamage} HP, ${tileMovedText}, & skips next turn!`;
   }
 
-  let strippedName: string | null = null;
-  if (stripDefense && defender.defenses.length > 0) {
-    const removedId = defender.defenses.pop();
-    strippedName = removedId ? DEFENSE_POWERS[removedId]?.name ?? 'Defense' : null;
-  }
+  logs = appendLog(
+    logs,
+    state.turnNumber,
+    attackerIdx,
+    'attack',
+    `${attack.icon} ${attacker.name} unleashed ${attack.name} on ${defender.name}: -${finalDamage} HP (${tileMovedText})${attack.skipTurn ? ' + Stunned' : ''}!`
+  );
 
-  const collapseCheck = applyHealthCollapse(defender);
-  players[defenderSlot] = collapseCheck.player;
-
-  let outcomeKind: LastAttackOutcome['outcome'] = 'hit';
-  let headline = `${HEROES[attacker.heroId].name} Unleashed ${attack.name}!`;
-  let subline = '';
-  let boardCallout = `-${effectiveDamage} HP${knockback > 0 ? ` · -${knockback} TILES` : ''}`;
-
-  if (collapseCheck.collapsed) {
-    outcomeKind = 'collapse';
-    headline = `${attack.name} Triggered Health Collapse!`;
-    subline = `${HEROES[defender.heroId].name} fell 50% from Tile ${collapseCheck.previousPos} → Tile ${collapseCheck.droppedPos} and revived at ${collapseCheck.player.hp} HP.`;
-    boardCallout = `COLLAPSE! TILE ${collapseCheck.droppedPos}`;
-  } else {
-    if (freezeTurns > 0) {
-      outcomeKind = 'frozen';
-      boardCallout = `SKIP TURN! -${effectiveDamage} HP`;
-    }
-    const parts: string[] = [`-${effectiveDamage} HP`];
-    if (knockback > 0) parts.push(`Tile ${oldPos} → ${defender.position}`);
-    if (freezeTurns > 0) parts.push('Skips next turn');
-    if (strippedName) parts.push(`Stripped ${strippedName}`);
-    subline = parts.join(' · ');
-  }
-
-  const lastAttackOutcome: LastAttackOutcome = {
-    id: outcomeId,
-    attackerSlot,
-    defenderSlot,
+  const outcome: LastAttackOutcome = {
+    id: nextOutcomeId(),
+    attackerIndex: attackerIdx,
+    defenderIndex: defenderIdx,
     attackId: attack.id,
-    defenseUsedId: null,
-    effectiveDamage,
-    outcome: outcomeKind,
-    fromTile,
-    toTile,
+    outcome: outcomeType,
+    damageDealt: finalDamage,
+    knockbackApplied: Math.max(0, defenderStartTile - defenderEndTile),
+    defenderStartTile,
+    defenderEndTile,
     headline,
-    subline,
-    boardCallout,
+    detail,
   };
-
-  nextState = pushEvent(
-    { ...nextState, players, lastAttackOutcome },
-    collapseCheck.collapsed ? 'collapse' : 'attack',
-    headline,
-    subline,
-    attack.sticker
-  );
-
-  // Mind-Game Rule: If knockback or collapse landed defender on a special tile, they receive its effect!
-  if (knockback > 0 || collapseCheck.collapsed) {
-    const landedTile = getBoardTile(players[defenderSlot].position);
-    if (landedTile.special) {
-      nextState = resolveTileLanding(nextState, defenderSlot, false, false);
-      if (nextState.phase === 'victory' || nextState.phase === 'inventory_full') {
-        return nextState;
-      }
-    }
-  }
-
-  return nextState;
-}
-
-/**
- * Triggers the active hero's 1-per-match Signature Move (available during pre_roll).
- */
-export function activateHeroSignature(state: MatchState): MatchState {
-  if (state.phase !== 'pre_roll') return state;
-
-  const activeSlot = state.activeSlot;
-  const rivalSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
-  const players = clonePlayers(state.players);
-  const heroPlayer = players[activeSlot];
-  const rival = players[rivalSlot];
-  if (heroPlayer.signatureUsed || heroPlayer.frozenTurns > 0) return state;
-
-  heroPlayer.signatureUsed = true;
-  heroPlayer.stats.powerUpsTriggered += 1;
-  const heroDef = HEROES[heroPlayer.heroId];
-  let detail = '';
-
-  switch (heroPlayer.heroId) {
-    case 'thor': {
-      heroPlayer.position = Math.min(WIN_TILE, heroPlayer.position + 6);
-      const dist = Math.abs(heroPlayer.position - rival.position);
-      if (dist <= 12) {
-        rival.hp -= 15;
-        heroPlayer.stats.damageDealt += 15;
-        const c = applyHealthCollapse(rival);
-        players[rivalSlot] = c.player;
-        detail = c.collapsed
-          ? `Leaped to Tile ${heroPlayer.position} and shocked ${HEROES[rival.heroId].name} into a Health Collapse!`
-          : `Leaped to Tile ${heroPlayer.position} and zapped ${HEROES[rival.heroId].name} for 15 HP!`;
-      } else {
-        detail = `Bifrost leaped +6 tiles to Tile ${heroPlayer.position}!`;
-      }
-      break;
-    }
-    case 'captain': {
-      heroPlayer.hp = Math.min(heroPlayer.maxHp, heroPlayer.hp + 25);
-      heroPlayer.position = Math.min(WIN_TILE, heroPlayer.position + 5);
-      detail = `Restored +25 HP and surged +5 tiles to Tile ${heroPlayer.position}!`;
-      break;
-    }
-    case 'spider': {
-      heroPlayer.position = Math.min(WIN_TILE, heroPlayer.position + 5);
-      if (heroPlayer.attacks.length < MAX_ATTACK_SLOTS) {
-        heroPlayer.attacks.push('web_snare');
-        detail = `Web-zipped to Tile ${heroPlayer.position} and loaded free Web-Snare Pullback!`;
-      } else {
-        detail = `Web-zipped +5 tiles to Tile ${heroPlayer.position}!`;
-      }
-      break;
-    }
-    case 'batman': {
-      heroPlayer.position = Math.min(WIN_TILE, heroPlayer.position + 4);
-      if (heroPlayer.defenses.length < MAX_DEFENSE_SLOTS) {
-        heroPlayer.defenses.push('bat_grapple');
-        detail = `Advanced to Tile ${heroPlayer.position} and armed Bat-Grapple auto-defense!`;
-      } else {
-        detail = `Advanced +4 tiles to Tile ${heroPlayer.position}!`;
-      }
-      break;
-    }
-    case 'goku': {
-      heroPlayer.position = Math.min(WIN_TILE, heroPlayer.position + 7);
-      heroPlayer.hp = Math.min(heroPlayer.maxHp, heroPlayer.hp + 15);
-      detail = `Super Saiyan burst +7 tiles to Tile ${heroPlayer.position} and +15 HP!`;
-      break;
-    }
-  }
-
-  let nextState = pushEvent(
-    { ...state, players, lastAttackOutcome: null },
-    'self',
-    `${heroDef.name} · ${heroDef.signatureName}!`,
-    detail
-  );
-
-  if (heroPlayer.position >= WIN_TILE) {
-    return pushEvent(
-      { ...nextState, phase: 'victory', winnerSlot: activeSlot },
-      'self',
-      `${heroDef.name} Wins With ${heroDef.signatureName}!`,
-      'Reached Tile 100!'
-    );
-  }
-
-  nextState = resolveTileLanding(nextState, activeSlot, false, false);
-  return nextState;
-}
-
-export function endTurn(state: MatchState): MatchState {
-  if (state.phase === 'victory') return state;
-  const players = clonePlayers(state.players);
-  const finishing = players[state.activeSlot];
-  // Wait 2 full turns after attacking before the player can attack again
-  if (!state.hasAttackedThisTurn && finishing.attackCooldownTurns > 0) {
-    finishing.attackCooldownTurns = Math.max(0, finishing.attackCooldownTurns - 1);
-  }
-  const nextSlot: 0 | 1 = state.activeSlot === 0 ? 1 : 0;
-  const nextTurn = nextSlot === 0 ? state.turnNumber + 1 : state.turnNumber;
 
   return {
     ...state,
     players,
-    activeSlot: nextSlot,
-    turnNumber: nextTurn,
-    phase: 'pre_roll',
-    hasAttackedThisTurn: false,
-    bonusRollPending: false,
+    lastAttackOutcome: outcome,
+    lastEventBanner: {
+      title: headline,
+      detail,
+      tone: bannerTone,
+      id: nextEventId(),
+    },
+    logs,
   };
 }
 
 /**
- * Smart Tactical AI Attack Decision Maker (evaluates BOTH unlocked Hero XP moves and free Bonus cards during pre_roll).
+ * Activate a Hero's once-per-match Signature Move!
  */
-export function chooseAiAttackSelection(state: MatchState): AttackSelection | null {
-  const ai = state.players[state.activeSlot];
-  if (
-    state.phase !== 'pre_roll' ||
-    state.hasAttackedThisTurn ||
-    ai.attackCooldownTurns > 0
-  ) {
-    return null;
+export function activateHeroSignature(state: MatchState): {
+  nextState: MatchState;
+  movePath: number[];
+} {
+  if (state.phase !== 'idle') return { nextState: state, movePath: [] };
+
+  const players = clonePlayers(state.players);
+  const activeIdx = state.activePlayerIndex;
+  const oppIdx: 0 | 1 = activeIdx === 0 ? 1 : 0;
+  const active = players[activeIdx];
+  const opponent = players[oppIdx];
+
+  if (active.signatureUsed) return { nextState: state, movePath: [] };
+
+  active.signatureUsed = true;
+  const hero = HEROES[active.heroId];
+  let logs = [...state.logs];
+  const movePath: number[] = [];
+  let detail = '';
+
+  switch (active.heroId) {
+    case 'thor': {
+      const from = active.tile;
+      const to = clamp(from + 8, 1, WIN_TILE);
+      for (let t = from + 1; t <= to; t++) movePath.push(t);
+      active.tile = to;
+      active.hp = Math.min(active.maxHp, active.hp + 15);
+      detail = `Surged ${from} → ${to} (+8) & healed +15 HP!`;
+      break;
+    }
+    case 'captain': {
+      const from = active.tile;
+      const to = clamp(from + 4, 1, WIN_TILE);
+      for (let t = from + 1; t <= to; t++) movePath.push(t);
+      active.tile = to;
+      active.hp = Math.min(active.maxHp, active.hp + 35);
+      active.skipTurns = 0;
+      detail = `Restored +35 HP, advanced ${from} → ${to}, & cleansed Freeze!`;
+      break;
+    }
+    case 'spider': {
+      const from = active.tile;
+      const to = clamp(from + 6, 1, WIN_TILE);
+      for (let t = from + 1; t <= to; t++) movePath.push(t);
+      active.tile = to;
+      const gained = addXp(active, 25);
+      detail = `Swung ${from} → ${to} (+6) & charged +${gained} Power XP!`;
+      break;
+    }
+    case 'batman': {
+      const dmg = applyDamageReduction(opponent, 20);
+      const fromOpp = opponent.tile;
+      opponent.tile = Math.max(1, opponent.tile - 4);
+      active.damageDealt += dmg;
+      active.attacksLanded += 1;
+      const res = applyDamageAndCheckCollapse(opponent, dmg, state.turnNumber, logs);
+      logs = res.logs;
+      detail = `Struck ${opponent.name} for -${dmg} HP & knocked back ${fromOpp} → ${opponent.tile}!`;
+      break;
+    }
+    case 'goku': {
+      active.hp = Math.min(active.maxHp, active.hp + 25);
+      const gained = addXp(active, 35);
+      detail = `Restored +25 HP & charged +${gained} Power XP! Ready to strike & roll!`;
+      break;
+    }
   }
 
-  const candidates: AttackSelection[] = [];
-  getHeroAttacks(ai.heroId).forEach((atk) => {
-    if (ai.xp >= atk.xpCost) {
-      candidates.push({ source: 'hero', attackId: atk.id });
-    }
-  });
-  ai.attacks.forEach((attackId, vaultIndex) => {
-    candidates.push({ source: 'vault', vaultIndex, attackId });
-  });
+  logs = appendLog(
+    logs,
+    state.turnNumber,
+    activeIdx,
+    'signature',
+    `🌟 ${active.name} activated ${hero.signatureName}: ${detail}`
+  );
 
-  if (candidates.length === 0) return null;
+  // Check victory if signature reached Tile 100
+  if (active.tile >= WIN_TILE) {
+    logs = appendLog(
+      logs,
+      state.turnNumber,
+      activeIdx,
+      'system',
+      `🏆 ${active.name}'s ${hero.signatureName} carried them to Tile ${WIN_TILE} for the win!`
+    );
+    return {
+      nextState: {
+        ...state,
+        players,
+        phase: 'victory',
+        winnerIndex: activeIdx,
+        lastAttackOutcome: null,
+        lastEventBanner: {
+          title: `${active.name} Wins!`,
+          detail: `${hero.signatureName} reached Tile ${WIN_TILE}!`,
+          tone: 'victory',
+          id: nextEventId(),
+        },
+        logs,
+      },
+      movePath,
+    };
+  }
 
-  let best: AttackSelection | null = null;
-  let bestScore = 14; // Skip bad mind-game attacks
+  return {
+    nextState: {
+      ...state,
+      players,
+      lastAttackOutcome: null,
+      lastEventBanner: {
+        title: `🌟 ${hero.signatureName}!`,
+        detail,
+        tone: 'boost',
+        id: nextEventId(),
+      },
+      logs,
+    },
+    movePath,
+  };
+}
 
-  for (const sel of candidates) {
-    const preview = previewAttackOutcome(state, state.activeSlot, sel);
+/**
+ * Advance turn cleanly and tick down the incoming player's attack cooldown.
+ */
+export function endTurn(state: MatchState, nextActiveIndex: 0 | 1): MatchState {
+  const players = clonePlayers(state.players);
+  if (players[nextActiveIndex].attackCooldown > 0) {
+    players[nextActiveIndex].attackCooldown = Math.max(
+      0,
+      players[nextActiveIndex].attackCooldown - 1
+    );
+  }
+  return {
+    ...state,
+    players,
+    activePlayerIndex: nextActiveIndex,
+    turnNumber: state.turnNumber + 1,
+    selectedDiceMode: 'standard',
+  };
+}
+
+/**
+ * Smart AI helper: picks the best unlocked Hero XP attack (avoiding knocking rival onto big warps/heals).
+ */
+export function chooseAiAttackSelection(state: MatchState): AttackSelection | null {
+  const ai = state.players[state.activePlayerIndex];
+  if (ai.skipTurns > 0 || ai.attackCooldown > 0) return null;
+
+  const readyAttacks = getReadyHeroAttacks(ai);
+  if (readyAttacks.length === 0) return null;
+
+  let bestSel: AttackSelection | null = null;
+  let bestScore = -999;
+
+  for (const atk of readyAttacks) {
+    const sel: AttackSelection = { source: 'hero', attackId: atk.id };
+    const preview = previewAttackOutcome(state, sel);
     if (!preview) continue;
 
-    let score = preview.effectiveDamage + preview.attack.knockback * 2 + preview.attack.freezeTurns * 22;
-    if (preview.triggersCollapse) score += 65;
-    if (preview.landingAdvantage) score += 25;
-    if (preview.landingWarning) score -= 55;
-    if (sel.source === 'vault') score += 8; // Free bonus card slightly preferred to save XP
+    let score = preview.projectedDamage * 1.4 + preview.projectedKnockback * 4;
+    if (preview.willCollapse) score += 90;
+    if (atk.skipTurn) score += 28;
+    if (preview.landingTileCategory === 'hazard') score += 22;
+    if (preview.landingTileCategory === 'self') score -= 45;
 
     if (score > bestScore) {
       bestScore = score;
-      best = sel;
+      bestSel = sel;
     }
   }
 
-  return best;
+  return bestScore > 15 ? bestSel : null;
 }
 
-export function chooseAiStance(state: MatchState): MoveStance {
+/**
+ * AI dice mode selection (only uses extra stances when diceModesEnabled is true).
+ */
+export function chooseAiDiceMode(state: MatchState): DiceMode {
   if (!state.diceModesEnabled) return 'standard';
-  const ai = state.players[state.activeSlot];
-  if (ai.position >= 92 && ai.hp > 25) return 'power_dash';
-
-  for (let delta = 1; delta <= 3; delta++) {
-    const t = getBoardTile(ai.position + delta);
-    if (t.special && (t.special.category === 'self' || t.special.category === 'defense')) {
-      return 'precision';
-    }
-  }
-
-  if (ai.hp >= 75 && ai.position < 85 && ai.position % 7 === 0) {
-    return 'power_dash';
-  }
+  const ai = state.players[state.activePlayerIndex];
+  const distToWin = WIN_TILE - ai.tile;
+  if (distToWin <= 3) return 'precision';
+  if (ai.hp > 50 && distToWin <= 8 && distToWin >= 5) return 'dash';
   return 'standard';
+}
+
+/**
+ * AI signature activation timing.
+ */
+export function shouldAiUseSignature(state: MatchState): boolean {
+  const ai = state.players[state.activePlayerIndex];
+  const opp = state.players[state.activePlayerIndex === 0 ? 1 : 0];
+  if (ai.signatureUsed || ai.skipTurns > 0) return false;
+
+  switch (ai.heroId) {
+    case 'thor':
+      return ai.tile >= 90 || (ai.hp <= 75 && ai.tile >= 40);
+    case 'captain':
+      return ai.hp <= 65 || ai.tile >= 94;
+    case 'spider':
+      return ai.tile >= 92 || (ai.xp < 25 && ai.tile >= 25);
+    case 'batman':
+      return opp.tile >= 55 || opp.hp <= 30;
+    case 'goku':
+      return ai.hp <= 75 || ai.xp <= 45;
+  }
 }

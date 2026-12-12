@@ -4,6 +4,52 @@ import { HeroId } from './types';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private voiceEnabled = true;
+  private volume = 0.9;
+  private cachedVoice: SpeechSynthesisVoice | null = null;
+  private voicesBound = false;
+  private speechQueue: Array<{ text: string; heroId?: HeroId }> = [];
+  private isSpeaking = false;
+  private captionListeners = new Set<(caption: string) => void>();
+
+  constructor() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.bindVoicesChanged();
+    }
+  }
+
+  private bindVoicesChanged() {
+    if (this.voicesBound || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    this.voicesBound = true;
+    const refresh = () => {
+      this.cachedVoice = this.pickVoice();
+    };
+    refresh();
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+    } catch {
+      // ignore on older WebKit
+    }
+  }
+
+  public unlockAudio() {
+    this.bindVoicesChanged();
+    const ctx = this.getContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  public onCaption(listener: (caption: string) => void): () => void {
+    this.captionListeners.add(listener);
+    return () => {
+      this.captionListeners.delete(listener);
+    };
+  }
+
+  private emitCaption(text: string) {
+    this.captionListeners.forEach((fn) => fn(text));
+  }
 
   public setMuted(value: boolean) {
     this.muted = value;
@@ -16,7 +62,20 @@ class SoundEngine {
     return this.muted;
   }
 
+  public setVoiceEnabled(enabled: boolean) {
+    this.voiceEnabled = enabled;
+    if (!enabled) {
+      this.stopVoiceover();
+    }
+  }
+
+  public setVolume(vol: number) {
+    this.volume = Math.max(0, Math.min(1, vol));
+  }
+
   public stopVoiceover() {
+    this.speechQueue = [];
+    this.isSpeaking = false;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -32,7 +91,11 @@ class SoundEngine {
       const voices = window.speechSynthesis.getVoices();
       if (!voices || voices.length === 0) return null;
       return (
-        voices.find((v) => /^en[-_](US|GB)/i.test(v.lang) && /Google|Samantha|Daniel|Alex|Natural/i.test(v.name)) ||
+        voices.find(
+          (v) =>
+            /^en[-_](US|GB)/i.test(v.lang) &&
+            /Google|Samantha|Daniel|Alex|Natural/i.test(v.name)
+        ) ||
         voices.find((v) => /^en/i.test(v.lang)) ||
         voices[0]
       );
@@ -41,48 +104,104 @@ class SoundEngine {
     }
   }
 
-  public speakVoiceover(text: string, heroId?: HeroId) {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  private drainSpeechQueue() {
+    if (
+      this.muted ||
+      !this.voiceEnabled ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      this.speechQueue = [];
+      this.isSpeaking = false;
       return;
     }
+
+    const next = this.speechQueue.shift();
+    if (!next) {
+      this.isSpeaking = false;
+      return;
+    }
+
+    this.isSpeaking = true;
+    this.emitCaption(next.text);
+
     try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      const voice = this.pickVoice();
+      const utterance = new SpeechSynthesisUtterance(next.text);
+      const voice = this.cachedVoice ?? this.pickVoice();
       if (voice) utterance.voice = voice;
       utterance.lang = 'en-US';
-      utterance.volume = 0.95;
+      utterance.volume = Math.max(0.1, Math.min(1, this.volume));
 
-      // Subtle hero-flavored vocal cadence & pitch
-      switch (heroId) {
+      switch (next.heroId) {
         case 'batman':
-          utterance.pitch = 0.78;
+          utterance.pitch = 0.82;
           utterance.rate = 0.98;
           break;
         case 'thor':
-          utterance.pitch = 0.88;
-          utterance.rate = 1.04;
+          utterance.pitch = 0.9;
+          utterance.rate = 1.02;
           break;
         case 'captain':
-          utterance.pitch = 0.96;
-          utterance.rate = 1.05;
+          utterance.pitch = 0.98;
+          utterance.rate = 1.03;
           break;
         case 'spider':
           utterance.pitch = 1.14;
-          utterance.rate = 1.1;
+          utterance.rate = 1.06;
           break;
         case 'goku':
           utterance.pitch = 1.12;
-          utterance.rate = 1.12;
+          utterance.rate = 1.08;
           break;
         default:
-          utterance.pitch = 1.0;
-          utterance.rate = 1.05;
+          utterance.pitch = 1.06;
+          utterance.rate = 1.0;
       }
+
+      utterance.onend = () => {
+        this.drainSpeechQueue();
+      };
+      utterance.onerror = () => {
+        this.drainSpeechQueue();
+      };
 
       window.speechSynthesis.speak(utterance);
     } catch {
-      // ignore speech synthesis runtime issues on restricted browsers
+      this.isSpeaking = false;
+    }
+  }
+
+  public speakVoiceover(text: string, heroId?: HeroId, queue = false) {
+    // Always update live visual caption even when muted/iOS silent switch is on!
+    this.emitCaption(text);
+    if (
+      this.muted ||
+      !this.voiceEnabled ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      return;
+    }
+
+    if (queue) {
+      // Keep queue short so narration stays fresh
+      if (this.speechQueue.length >= 3) {
+        this.speechQueue.shift();
+      }
+      this.speechQueue.push({ text, heroId });
+      if (!this.isSpeaking) {
+        this.drainSpeechQueue();
+      }
+      return;
+    }
+
+    try {
+      this.speechQueue = [{ text, heroId }];
+      window.speechSynthesis.cancel();
+      this.isSpeaking = false;
+      this.drainSpeechQueue();
+    } catch {
+      // ignore speech synthesis runtime issues
     }
   }
 
@@ -94,19 +213,19 @@ class SoundEngine {
     defenseName?: string | null;
   }) {
     const { attackerHeroId, attackName } = params;
-    this.speakVoiceover(`${attackName}!`, attackerHeroId);
+    this.speakVoiceover(`${attackName}!`, attackerHeroId, false);
   }
 
   public announceSignature(_heroName: string, heroId: HeroId, signatureName: string) {
-    this.speakVoiceover(`${signatureName}!`, heroId);
+    this.speakVoiceover(`${signatureName}!`, heroId, false);
   }
 
   public announceClash(attackerName: string, attackerHeroId: HeroId, defenderName: string) {
-    this.speakVoiceover(`${attackerName} clashes into ${defenderName}!`, attackerHeroId);
+    this.speakVoiceover(`${attackerName} clashes into ${defenderName}!`, attackerHeroId, false);
   }
 
   private getContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this.muted || this.volume <= 0.01 || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -131,6 +250,7 @@ class SoundEngine {
     const ctx = this.getContext();
     if (!ctx) return;
 
+    const scaledVol = Math.max(0.002, volume * this.volume);
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -141,7 +261,7 @@ class SoundEngine {
     }
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.012);
+    gain.gain.linearRampToValueAtTime(scaledVol, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
@@ -162,6 +282,7 @@ class SoundEngine {
     const ctx = this.getContext();
     if (!ctx) return;
 
+    const scaledVol = Math.max(0.002, volume * this.volume);
     const now = ctx.currentTime + delay;
     const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
@@ -183,7 +304,7 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.linearRampToValueAtTime(scaledVol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     src.connect(filter);
@@ -202,11 +323,11 @@ class SoundEngine {
 
     const taps = [
       { delay: 0.0, clickFreq: 2150, bodyFreq: 330, vol: 0.11 },
-      { delay: 0.055, clickFreq: 2550, bodyFreq: 390, vol: 0.12 },
-      { delay: 0.115, clickFreq: 1950, bodyFreq: 300, vol: 0.1 },
-      { delay: 0.185, clickFreq: 2400, bodyFreq: 360, vol: 0.11 },
-      { delay: 0.265, clickFreq: 1850, bodyFreq: 280, vol: 0.09 },
-      { delay: 0.355, clickFreq: 2250, bodyFreq: 340, vol: 0.08 },
+      { delay: 0.12, clickFreq: 2550, bodyFreq: 390, vol: 0.12 },
+      { delay: 0.25, clickFreq: 1950, bodyFreq: 300, vol: 0.1 },
+      { delay: 0.4, clickFreq: 2400, bodyFreq: 360, vol: 0.11 },
+      { delay: 0.58, clickFreq: 1850, bodyFreq: 280, vol: 0.09 },
+      { delay: 0.8, clickFreq: 2250, bodyFreq: 340, vol: 0.08 },
     ];
 
     for (const tap of taps) {
@@ -474,6 +595,29 @@ class SoundEngine {
   public playCollapse() {
     this.playTone(420, 80, 0.42, 'sawtooth', 0.14, 0);
     this.playTone(280, 55, 0.46, 'square', 0.09, 0.14);
+  }
+
+  public playStarChime() {
+    this.playTone(784, 1046.5, 0.14, 'sine', 0.14, 0);
+    this.playTone(1046.5, 1568, 0.22, 'triangle', 0.14, 0.08);
+    this.playTone(1568, 2093, 0.26, 'sine', 0.1, 0.16);
+  }
+
+  public playGiftPop() {
+    this.playTone(360, 720, 0.12, 'triangle', 0.15, 0);
+    this.playTone(587.33, 880, 0.16, 'sine', 0.14, 0.08);
+    this.playTone(880, 1318.5, 0.24, 'triangle', 0.14, 0.16);
+  }
+
+  public playBoingBump() {
+    this.playTone(420, 210, 0.14, 'sine', 0.14, 0);
+    this.playTone(210, 340, 0.18, 'triangle', 0.13, 0.12);
+  }
+
+  public playSuperJump() {
+    [392, 523.25, 659.25, 783.99, 1046.5].forEach((n, i) => {
+      this.playTone(n, n * 1.15, 0.16, 'triangle', 0.14, i * 0.05);
+    });
   }
 
   public playVictory() {

@@ -1,706 +1,531 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  BOARD_TILES,
-  getBoardTile,
-  getPowerDetails,
   HEROES,
-  ZONE_LABELS,
+  SPECIAL_TILE_MAP,
+  WIN_TILE,
+  getSpecialTileDetails,
 } from '../game/catalog';
-import { getTileCoordinates, getVisualBoardOrder } from '../game/engine';
-import { AttackPreview, BoardTile, MatchState, PlayerState } from '../game/types';
-import { AttackClashFX } from './AttackClashOverlay';
-import { PowerSticker } from './PowerStickers';
+import {
+  getPathDirectionArrow,
+  getTileCoordinates,
+  getVisualBoardOrder,
+} from '../game/engine';
+import { AttackPreview, MatchState, TileCategory } from '../game/types';
 
-export interface MoveTrailFX {
-  id: number;
-  slot: 0 | 1;
+export interface ActiveBeam {
   fromTile: number;
   toTile: number;
-  tone: 'knockback' | 'boost' | 'collapse';
+  color: string;
   label: string;
+  id: number;
+}
+
+export interface MovementTrail {
+  fromTile: number;
+  toTile: number;
+  heroName: string;
+  color: string;
+  tone: 'drop' | 'collapse' | 'boost';
+  id: number;
 }
 
 interface HeroBoardProps {
   match: MatchState;
-  displayPositions: [number, number];
+  displayTiles: [number, number];
+  hoppingPlayer: 0 | 1 | null;
+  hitPlayer: 0 | 1 | null;
+  attackBeam: ActiveBeam | null;
+  movementTrail: MovementTrail | null;
   attackPreview: AttackPreview | null;
-  impactSlot: 0 | 1 | null;
-  clashFx: AttackClashFX | null;
-  moveTrailFx?: MoveTrailFX | null;
+  highlightTiles: number[];
+  shaking: boolean;
 }
 
-const ZONE_TILE_BG: Record<BoardTile['zone'], [string, string]> = {
-  metro: ['bg-[#131B29]', 'bg-[#172133]'],
-  tech: ['bg-[#141E2F]', 'bg-[#19263B]'],
-  asgard: ['bg-[#171E31]', 'bg-[#1D253C]'],
-  cosmic: ['bg-[#1A1D33]', 'bg-[#222540]'],
-};
-
-const CATEGORY_BORDER: Record<NonNullable<BoardTile['special']>['category'], string> = {
-  attack: 'border-red-500/40 bg-red-950/25',
-  defense: 'border-sky-400/40 bg-sky-950/25',
-  self: 'border-emerald-400/45 bg-emerald-950/25',
-  hazard: 'border-fuchsia-500/40 bg-fuchsia-950/25',
-};
-
-const CATEGORY_TEXT: Record<NonNullable<BoardTile['special']>['category'], string> = {
-  attack: 'text-red-300',
-  defense: 'text-sky-300',
-  self: 'text-emerald-300',
-  hazard: 'text-fuchsia-300',
-};
-
-function getTileShortLabel(tile: BoardTile): { desktop: string; mobile: string } | null {
-  if (!tile.special) return null;
-  const details = getPowerDetails(tile.special);
-  if (!details) return null;
-  if (details.category === 'self') {
-    if (details.moveForward > 0) {
-      const lbl = `+${details.moveForward}`;
-      return { desktop: lbl, mobile: lbl };
-    }
-    return { desktop: `+${details.healAmount}HP`, mobile: `+${details.healAmount}` };
+function getCategoryStyles(category: TileCategory | undefined) {
+  if (category === 'self') {
+    return {
+      bg: 'bg-emerald-950/65 hover:bg-emerald-900/75 border-emerald-400/45',
+      badge: 'text-emerald-200',
+    };
   }
-  if (details.category === 'attack') {
-    return { desktop: `ATK ${details.powerLevel}`, mobile: `${details.powerLevel}` };
+  if (category === 'hazard') {
+    return {
+      bg: 'bg-fuchsia-950/65 hover:bg-fuchsia-900/75 border-fuchsia-400/45',
+      badge: 'text-fuchsia-200',
+    };
   }
-  if (details.category === 'defense') return { desktop: 'DEF', mobile: 'DEF' };
-  if (details.category === 'hazard') {
-    if (details.knockback > 0) {
-      const lbl = `-${details.knockback}`;
-      return { desktop: lbl, mobile: lbl };
-    }
-    return { desktop: `-${details.damage}HP`, mobile: `-${details.damage}` };
-  }
-  return null;
+  return {
+    bg: 'bg-[#111724] border-white/[0.06]',
+    badge: 'text-slate-400',
+  };
 }
-
-function getPathDirectionArrow(tileNum: number): 'right' | 'left' | 'up' | null {
-  if (tileNum === 100) return null;
-  const rowFromBottom = Math.floor((tileNum - 1) / 10);
-  if (tileNum % 10 === 0) return 'up';
-  return rowFromBottom % 2 === 0 ? 'right' : 'left';
-}
-
-interface FigurineTokenProps {
-  player: PlayerState;
-  tilePos: number;
-  isActive: boolean;
-  sharedTile: boolean;
-  isImpacted: boolean;
-}
-
-const FigurineToken: React.FC<FigurineTokenProps> = ({
-  player,
-  tilePos,
-  isActive,
-  sharedTile,
-  isImpacted,
-}) => {
-  const hero = HEROES[player.heroId];
-  const { row, col } = getTileCoordinates(tilePos);
-  const isP2 = player.slot === 1;
-
-  // Detect every tile move so the standing 3D figurine hops / leaps up off the sheet!
-  const prevTileRef = useRef<number>(tilePos);
-  const [hopAnim, setHopAnim] = useState<{ key: number; superLeap: boolean } | null>(null);
-
-  useEffect(() => {
-    const prev = prevTileRef.current;
-    if (prev !== tilePos) {
-      const jumpDist = Math.abs(tilePos - prev);
-      prevTileRef.current = tilePos;
-      setHopAnim((curr) => ({
-        key: (curr?.key ?? 0) + 1,
-        superLeap: jumpDist >= 3,
-      }));
-    }
-  }, [tilePos]);
-
-  const offsetX = sharedTile ? (isP2 ? 13 : -13) : 0;
-  const offsetY = sharedTile ? (isP2 ? 4 : -3) : 0;
-  const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
-  const tokenScale = isActive ? 1.05 : 0.94;
-
-  const rimColor = isImpacted
-    ? '#EF4444'
-    : player.frozenTurns > 0
-    ? '#67E8F9'
-    : isP2
-    ? '#38BDF8'
-    : '#F59E0B';
-
-  const sideTiltY = isP2 ? -12 : 12;
-  const standeeHopClass = hopAnim
-    ? hopAnim.superLeap
-      ? 'animate-hero-super-leap'
-      : 'animate-hero-3d-hop'
-    : '';
-  const shadowHopClass = hopAnim
-    ? hopAnim.superLeap
-      ? 'animate-hero-shadow-super'
-      : 'animate-hero-shadow-hop'
-    : '';
-
-  return (
-    <div
-      data-testid={`hero-token-p${player.slot + 1}`}
-      data-tile={tilePos}
-      className="hero-standee-stage pointer-events-none absolute flex flex-col items-center transition-[left,top,transform] duration-240 ease-[cubic-bezier(0.22,1.18,0.36,1)]"
-      style={{
-        left: `${col * 10 + 5}%`,
-        top: `${row * 10 + 5}%`,
-        zIndex: isActive ? 34 : 30 + player.slot,
-        transform: `translate3d(calc(-50% + ${offsetX}px), calc(-66% + ${offsetY}px), 0) scale(${tokenScale})`,
-        willChange: 'transform, left, top',
-      }}
-    >
-      <div className={`relative flex flex-col items-center ${isImpacted ? 'animate-figurine-impact' : ''}`}>
-        {/* Expanding Landing Ripple on the Sheet after each 3D Hop */}
-        {hopAnim && (
-          <div
-            key={`ring-${hopAnim.key}`}
-            aria-hidden="true"
-            className="animate-hero-land-ring absolute -bottom-1 left-1/2 h-4 w-10 rounded-full border-2 sm:h-5 sm:w-12"
-            style={{ borderColor: rimColor }}
-          />
-        )}
-
-        {/* Grounded Cast Shadow on the Tabletop Sheet (shrinks & softens while airborne) */}
-        <div
-          key={hopAnim ? `shadow-${hopAnim.key}` : 'shadow-idle'}
-          aria-hidden="true"
-          className={`absolute -bottom-1.5 left-1/2 h-3.5 w-11 -translate-x-1/2 rounded-full bg-black/85 blur-[4px] sm:h-4 sm:w-14 ${shadowHopClass}`}
-        />
-
-        {/* 3D Metallic Collector Pedestal Disc resting flat on the tile */}
-        <div
-          aria-hidden="true"
-          className="absolute -bottom-0.5 left-1/2 h-3.5 w-10 -translate-x-1/2 rounded-full sm:h-4 sm:w-13"
-          style={{
-            background: isP2
-              ? 'radial-gradient(ellipse at 50% 35%, #38BDF8 0%, #0C4A6E 65%, #071A2B 100%)'
-              : 'radial-gradient(ellipse at 50% 35%, #FBBF24 0%, #92400E 65%, #2B1706 100%)',
-            boxShadow: isActive
-              ? `0 3px 0 #05080F, 0 0 14px ${rimColor}99`
-              : '0 3px 0 #05080F',
-          }}
-        >
-          {/* Inner glossy disc top */}
-          <div className="absolute inset-[2px] rounded-full bg-[#0C121E]/90" />
-        </div>
-
-        {/* Upright 3D Sculpted Hero Standee Rising Off the Pedestal */}
-        <div
-          key={hopAnim ? `standee-${hopAnim.key}` : 'standee-idle'}
-          className={`relative z-10 ${standeeHopClass}`}
-        >
-          <div
-            className="hero-standee-card relative h-[42px] w-[33px] sm:h-[64px] sm:w-[50px]"
-            style={{
-              transform: `rotateX(-11deg) rotateY(${sideTiltY}deg) translateY(${
-                isActive ? '-3px' : '0px'
-              })`,
-            }}
-          >
-            {/* 3D Side-Thickness Back Extrusion Plate */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 rounded-t-[16px] rounded-b-[7px]"
-              style={{
-                transform: `translate3d(${isP2 ? '3px' : '-3px'}, 2px, -5px)`,
-                background: isP2
-                  ? 'linear-gradient(180deg, #0284C7 0%, #082F49 100%)'
-                  : 'linear-gradient(180deg, #D97706 0%, #451A03 100%)',
-                boxShadow: '0 6px 14px rgba(0,0,0,0.75)',
-              }}
-            />
-
-            {/* Front Sculpted 3D Figurine Card */}
-            <div
-              className="relative h-full w-full overflow-hidden rounded-t-[16px] rounded-b-[7px] border-2 bg-[#0B111D]"
-              style={{
-                borderColor: rimColor,
-                boxShadow: isActive
-                  ? `0 10px 18px rgba(0,0,0,0.82), 0 0 16px ${rimColor}66, inset 0 1px 1px rgba(255,255,255,0.35)`
-                  : '0 8px 14px rgba(0,0,0,0.78), inset 0 1px 1px rgba(255,255,255,0.2)',
-              }}
-            >
-              <img
-                src={hero.image}
-                alt={hero.name}
-                referrerPolicy="no-referrer"
-                className="h-full w-full scale-[1.16] object-cover object-top"
-              />
-
-              {/* Subtle 3D specular top edge sheen */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-black/55"
-              />
-
-              {player.frozenTurns > 0 && (
-                <div className="absolute inset-0 bg-cyan-400/40 mix-blend-screen" />
-              )}
-
-              {/* Embedded Micro HP Bar at Foot of Standee */}
-              <div className="absolute inset-x-1 bottom-1 h-[3px] overflow-hidden rounded-full bg-slate-950/90">
-                <div
-                  className="h-full transition-all duration-300"
-                  style={{
-                    width: `${hpPct}%`,
-                    backgroundColor:
-                      hpPct <= 25 ? '#EF4444' : hpPct <= 55 ? '#F59E0B' : '#34D399',
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Crisp Slot Badge Mounted on Front of 3D Pedestal */}
-        <div
-          className="font-mono-num relative z-20 -mt-1.5 rounded border border-slate-950 px-1.5 py-[1px] text-[9px] sm:text-[10px] font-extrabold leading-none text-slate-950 shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
-          style={{
-            backgroundColor: isP2 ? '#38BDF8' : '#F59E0B',
-          }}
-        >
-          {player.slot === 0 ? 'P1' : player.isAi ? 'CPU' : 'P2'}
-        </div>
-      </div>
-    </div>
-  );
-};
 
 export const HeroBoard: React.FC<HeroBoardProps> = ({
   match,
-  displayPositions,
+  displayTiles,
+  hoppingPlayer,
+  hitPlayer,
+  attackBeam,
+  movementTrail,
   attackPreview,
-  impactSlot,
-  clashFx,
-  moveTrailFx = null,
+  highlightTiles,
+  shaking,
 }) => {
-  const [hoveredTileNum, setHoveredTileNum] = useState<number | null>(null);
-  const visualTiles = useMemo(() => getVisualBoardOrder(), []);
+  const [inspectedTile, setInspectedTile] = useState<number | null>(null);
+  const visualOrder = useMemo(() => getVisualBoardOrder(), []);
+  const highlightSet = useMemo(() => new Set(highlightTiles), [highlightTiles]);
 
-  const hoveredTile = hoveredTileNum ? getBoardTile(hoveredTileNum) : null;
-  const hoveredPower = hoveredTile?.special ? getPowerDetails(hoveredTile.special) : null;
+  const p0Coords = getTileCoordinates(displayTiles[0]);
+  const p1Coords = getTileCoordinates(displayTiles[1]);
+  const sameTile = displayTiles[0] === displayTiles[1];
 
-  const sharedTile = displayPositions[0] === displayPositions[1];
-  const previewDestTile = attackPreview
-    ? attackPreview.collapsePos ?? attackPreview.projectedTargetPos
+  const p0Hero = HEROES[match.players[0].heroId];
+  const p1Hero = HEROES[match.players[1].heroId];
+
+  const beamCoords = attackBeam
+    ? {
+        from: getTileCoordinates(attackBeam.fromTile),
+        to: getTileCoordinates(attackBeam.toTile),
+      }
     : null;
 
-  // Compute SVG trajectory line coordinates when previewing an attack
-  const previewLine = useMemo(() => {
-    if (!attackPreview || previewDestTile === null) return null;
-    if (attackPreview.currentTargetPos === previewDestTile) return null;
-    const from = getTileCoordinates(attackPreview.currentTargetPos);
-    const to = getTileCoordinates(previewDestTile);
-    return {
-      x1: from.col * 10 + 5,
-      y1: from.row * 10 + 5,
-      x2: to.col * 10 + 5,
-      y2: to.row * 10 + 5,
-      isWarning: Boolean(attackPreview.landingWarning),
-    };
-  }, [attackPreview, previewDestTile]);
+  const trailCoords = movementTrail
+    ? {
+        from: getTileCoordinates(movementTrail.fromTile),
+        to: getTileCoordinates(movementTrail.toTile),
+      }
+    : null;
 
-  // Live attack beam coordinates across the board
-  const activeBeam = useMemo(() => {
-    if (!clashFx) return null;
-    const from = getTileCoordinates(clashFx.fromTile);
-    const to = getTileCoordinates(clashFx.toTile);
-    return {
-      x1: from.col * 10 + 5,
-      y1: from.row * 10 + 5,
-      x2: to.col * 10 + 5,
-      y2: to.row * 10 + 5,
-      calloutTile: clashFx.outcome === 'reflected' ? clashFx.fromTile : clashFx.toTile,
-    };
-  }, [clashFx]);
+  const previewCoords = attackPreview
+    ? {
+        attacker: getTileCoordinates(match.players[attackPreview.attackerIndex].tile),
+        defenderStart: getTileCoordinates(attackPreview.defenderStartTile),
+        defenderEnd: getTileCoordinates(attackPreview.defenderEndTile),
+      }
+    : null;
 
-  // Post-attack / post-signature movement trail geometry (Tile X -> Tile Y)
-  const moveTrail = useMemo(() => {
-    if (!moveTrailFx || moveTrailFx.fromTile === moveTrailFx.toTile) return null;
-    const from = getTileCoordinates(moveTrailFx.fromTile);
-    const to = getTileCoordinates(moveTrailFx.toTile);
-    const x1 = from.col * 10 + 5;
-    const y1 = from.row * 10 + 5;
-    const x2 = to.col * 10 + 5;
-    const y2 = to.row * 10 + 5;
-    const midX = Math.max(20, Math.min(80, (x1 + x2) / 2));
-    const midY = Math.max(10, Math.min(86, Math.min(y1, y2) - 5));
-    const stroke =
-      moveTrailFx.tone === 'boost'
-        ? '#34D399'
-        : moveTrailFx.tone === 'collapse'
-        ? '#F59E0B'
-        : '#FB7185';
-    return { x1, y1, x2, y2, midX, midY, stroke };
-  }, [moveTrailFx]);
+  const inspectedDetails = inspectedTile ? getSpecialTileDetails(inspectedTile) : null;
 
   return (
-    <div className="flex w-full min-h-0 flex-1 flex-col items-center justify-center gap-1.5 lg:justify-start lg:gap-2">
-      {/* Desktop Board Legend & Hover Inspector Bar (hidden on mobile to keep full game single-screen!) */}
-      <div className="hidden lg:flex w-full max-w-[650px] shrink-0 flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
-        <div className="flex items-center gap-3">
-          <span className="text-emerald-300 font-medium">Self-Boost</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-red-300 font-medium">Attack Pickup</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-sky-300 font-medium">Defense Pickup</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-fuchsia-300 font-medium">Hazard</span>
-        </div>
-        <div className="min-h-[18px] text-right text-slate-300">
-          {hoveredTile && hoveredPower ? (
-            <span>
-              <strong className="text-slate-100">Tile {hoveredTile.tile}</strong>
-              {' · '}
-              <span className={CATEGORY_TEXT[hoveredTile.special!.category]}>
-                {hoveredPower.name}
-              </span>
-              {' — '}
-              <span className="text-slate-400">{hoveredPower.description}</span>
-            </span>
-          ) : hoveredTile ? (
-            <span>
-              <strong className="text-slate-100">Tile {hoveredTile.tile}</strong>
-              {' · '}
-              <span>{ZONE_LABELS[hoveredTile.zone].name}</span>
-              {' · Neutral ground'}
-            </span>
-          ) : (
-            <span>Hover any tile to inspect its power sticker</span>
-          )}
-        </div>
+    <div
+      className={`relative flex w-full h-full min-h-0 flex-col items-center justify-center select-none ${
+        shaking ? 'animate-shake' : ''
+      }`}
+    >
+      {/* Compact Editorial Legend (desktop xl+) */}
+      <div className="hidden xl:flex items-center justify-center gap-5 mb-1.5 text-[11px] font-medium text-slate-400">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-400" />
+          Boost / Heal (+20 Warp, +HP)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-[3px] bg-fuchsia-400" />
+          Hazard (-HP / Drop)
+        </span>
       </div>
 
-      {/* Auto-Fit 3D-Feel Tabletop Board Pedestal: Always fits inside 100dvh on Phone, Portrait Tablet & Landscape Tablet with ZERO scroll */}
-      <div
-        data-testid="hero-board"
-        className="relative aspect-square w-full max-w-[min(100%,calc(100dvh-295px))] md:max-w-[min(650px,calc(100dvh-275px))] lg:max-w-[min(650px,calc(100dvh-118px))] mx-auto rounded-xl border border-slate-700/80 bg-[#0C111C] p-1 sm:p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.65),0_4px_0_#05070B]"
-      >
-        {/* Mobile Tap-to-Inspect Floating Tile Tooltip (zero permanent height) */}
-        {hoveredTile && hoveredPower && (
-          <button
-            type="button"
-            onClick={() => setHoveredTileNum(null)}
-            className="lg:hidden absolute top-2 left-1/2 z-45 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-lg border border-white/20 bg-[#0B101B]/95 px-2.5 py-1.5 text-left text-[11px] shadow-xl backdrop-blur-sm"
-          >
-            <PowerSticker id={hoveredPower.sticker} className="h-5 w-5 shrink-0" />
-            <span className="truncate text-slate-200">
-              <strong className="text-white">T{hoveredTile.tile}</strong>{' '}
-              <span className={CATEGORY_TEXT[hoveredTile.special!.category]}>
-                {hoveredPower.name}
-              </span>
-              {' — '}
-              <span className="text-slate-400">{hoveredPower.description}</span>
-            </span>
-          </button>
-        )}
-        <div className="relative grid h-full w-full grid-cols-10 grid-rows-10 gap-[2px] overflow-hidden rounded-lg bg-[#080C14]">
-          {visualTiles.map((tileNum) => {
-            const tile = BOARD_TILES[tileNum - 1];
-            const power = tile.special ? getPowerDetails(tile.special) : null;
-            const shortLabel = getTileShortLabel(tile);
-            const arrow = getPathDirectionArrow(tileNum);
-            const checker = (Math.floor((tileNum - 1) / 10) + ((tileNum - 1) % 10)) % 2;
-            const baseBg = ZONE_TILE_BG[tile.zone][checker];
+      {/* Exact Container-Query Square Board Frame matching khvr1993.github.io/heros-ladder */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center [container-type:size]">
+        <div
+          className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] rounded-xl border border-slate-700/80 bg-[#0C111C] p-1 sm:p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.65),0_4px_0_#05070B]"
+          data-testid="hero-board"
+        >
+          {/* Inner 10x10 Grid */}
+          <div className="relative h-full w-full grid grid-cols-10 grid-rows-10 gap-[2px] sm:gap-[3px]">
+            {visualOrder.map((tileNum) => {
+              const special = SPECIAL_TILE_MAP[tileNum];
+              const details = special ? getSpecialTileDetails(tileNum) : null;
+              const catStyle = getCategoryStyles(special?.category);
+              const arrow = getPathDirectionArrow(tileNum);
+              const isStart = tileNum === 1;
+              const isWin = tileNum === WIN_TILE;
+              const isHighlighted = highlightSet.has(tileNum);
+              const isPreviewLanding = attackPreview?.defenderEndTile === tileNum;
+              const isBigWarp =
+                special?.category === 'self' &&
+                (special.powerId === 'hyper_warp' ||
+                  special.powerId === 'quantum_leap' ||
+                  special.powerId === 'bifrost_warp');
 
-            const isSummit = tileNum === 100;
-            const isStart = tileNum === 1;
-            const isPreviewTarget = attackPreview?.currentTargetPos === tileNum;
-            const isPreviewDest = previewDestTile === tileNum;
+              const rowFromBottom = Math.floor((tileNum - 1) / 10);
+              const isAltRow = rowFromBottom % 2 === 1;
 
-            return (
-              <button
-                key={tileNum}
-                type="button"
-                onClick={() =>
-                  setHoveredTileNum((curr) => (curr === tileNum ? null : tileNum))
-                }
-                onMouseEnter={() => setHoveredTileNum(tileNum)}
-                onMouseLeave={() => setHoveredTileNum(null)}
-                onFocus={() => setHoveredTileNum(tileNum)}
-                aria-label={
-                  power
-                    ? `Tile ${tileNum}, ${power.name}: ${power.description}`
-                    : `Tile ${tileNum}, ${ZONE_LABELS[tile.zone].name}`
-                }
-                className={`group relative flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[4px] border p-[1px] sm:p-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                  isSummit
-                    ? 'border-amber-400/80 bg-amber-500/20'
-                    : isStart
-                    ? 'border-slate-500/60 bg-slate-800/70'
-                    : tile.special
-                    ? CATEGORY_BORDER[tile.special.category]
-                    : `${baseBg} border-white/[0.05] hover:border-white/20`
-                } ${
-                  isPreviewDest
-                    ? attackPreview?.landingWarning
-                      ? 'ring-2 ring-amber-400 z-20'
-                      : 'ring-2 ring-red-400 z-20'
-                    : isPreviewTarget
-                    ? 'ring-1 ring-red-400/70 z-10'
-                    : ''
-                }`}
-              >
-                {/* Top row: Tile number + subtle path arrow */}
-                <div className="flex w-full shrink-0 items-center justify-between px-0.5 leading-none">
-                  <span
-                    className={`font-mono-num text-[7.5px] sm:text-[9.5px] font-bold leading-none ${
-                      isSummit
-                        ? 'text-amber-300'
-                        : tile.special
-                        ? 'text-slate-100'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {tileNum}
-                  </span>
-                  {arrow && !tile.special && !isSummit && (
-                    <span className="hidden xl:inline text-[8px] text-slate-600 select-none" aria-hidden="true">
-                      {arrow === 'right' ? '›' : arrow === 'left' ? '‹' : '⌃'}
+              return (
+                <button
+                  key={tileNum}
+                  type="button"
+                  onClick={() => setInspectedTile(inspectedTile === tileNum ? null : tileNum)}
+                  onMouseEnter={() => {
+                    if (special) setInspectedTile(tileNum);
+                  }}
+                  onMouseLeave={() => {
+                    if (inspectedTile === tileNum) setInspectedTile(null);
+                  }}
+                  className={`relative group flex flex-col justify-between p-[2px] sm:p-1 rounded-[4px] sm:rounded-md border text-left transition-colors duration-150 overflow-hidden cursor-pointer ${
+                    isWin
+                      ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-200 shadow-[inset_0_0_12px_rgba(255,251,235,0.55)]'
+                      : isStart
+                      ? 'bg-[#132033] border-amber-400/50'
+                      : isBigWarp
+                      ? 'bg-gradient-to-br from-emerald-900/90 via-teal-950/90 to-[#0C1D1B] border-emerald-400/75 shadow-[inset_0_0_10px_rgba(52,211,153,0.25)]'
+                      : special
+                      ? catStyle.bg
+                      : isAltRow
+                      ? 'bg-[#121927] border-white/[0.06] hover:bg-[#182235]'
+                      : 'bg-[#0F1522] border-white/[0.06] hover:bg-[#182235]'
+                  } ${
+                    isHighlighted
+                      ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)] z-10'
+                      : ''
+                  } ${
+                    isPreviewLanding
+                      ? 'ring-2 ring-rose-400 shadow-[0_0_14px_rgba(244,63,94,0.8)] z-10 animate-pulse'
+                      : ''
+                  }`}
+                  aria-label={`Tile ${tileNum}${details?.power ? `: ${details.power.name}` : ''}`}
+                >
+                  {/* Top row: Tile number + direction arrow */}
+                  <div className="flex items-start justify-between w-full leading-none">
+                    <span
+                      className={`font-mono-num font-bold text-[7.5px] sm:text-[10px] md:text-[11px] leading-none ${
+                        isWin
+                          ? 'text-slate-950 font-extrabold'
+                          : isStart
+                          ? 'text-amber-300'
+                          : isBigWarp
+                          ? 'text-emerald-200'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {tileNum}
                     </span>
-                  )}
-                  {isSummit && (
-                    <span className="hidden xl:inline font-display text-[9px] font-bold tracking-wide text-amber-300">
-                      WIN
+                    <span
+                      className={`text-[6.5px] sm:text-[9px] leading-none opacity-55 ${
+                        isWin ? 'text-slate-950 opacity-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {arrow}
                     </span>
-                  )}
-                  {isStart && (
-                    <span className="hidden xl:inline font-display text-[9px] font-bold tracking-wide text-slate-300">
-                      GO
-                    </span>
-                  )}
-                </div>
-
-                {/* Center SVG Power Sticker */}
-                {power && (
-                  <div className="flex min-h-0 flex-1 items-center justify-center">
-                    <PowerSticker
-                      id={power.sticker}
-                      className="h-3.5 w-3.5 sm:h-5 sm:w-5 lg:h-4 lg:w-4 xl:h-6 xl:w-6 drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)] transition-transform duration-150 group-hover:scale-110"
-                    />
                   </div>
-                )}
 
-                {/* Bottom micro-value clue (zero clipping on mobile and iPad landscape!) */}
-                {shortLabel && tile.special && (
-                  <span
-                    className={`font-mono-num w-full shrink-0 truncate text-center text-[7px] sm:text-[8.5px] lg:text-[7.5px] xl:text-[9px] font-bold leading-none ${
-                      CATEGORY_TEXT[tile.special.category]
-                    }`}
-                  >
-                    <span className="xl:hidden">{shortLabel.mobile}</span>
-                    <span className="hidden xl:inline">{shortLabel.desktop}</span>
-                  </span>
-                )}
+                  {/* Center / Bottom Special Icon */}
+                  {isWin ? (
+                    <div className="flex flex-col items-center justify-center my-auto">
+                      <span className="text-xs sm:text-base md:text-lg leading-none">🏆</span>
+                      <span className="hidden sm:block font-mono-num text-[7px] font-extrabold uppercase tracking-wider text-slate-950">
+                        FINISH
+                      </span>
+                    </div>
+                  ) : isStart ? (
+                    <div className="flex flex-col items-center justify-center my-auto">
+                      <span className="font-mono-num text-[7.5px] sm:text-[9px] font-extrabold uppercase tracking-wider text-amber-300/90">
+                        START
+                      </span>
+                    </div>
+                  ) : details?.power ? (
+                    <div className="flex flex-col items-center justify-center my-auto leading-none">
+                      <span className="text-[11px] sm:text-sm md:text-base leading-none">
+                        {details.power.icon}
+                      </span>
+                      <span
+                        className={`font-mono-num text-[6.5px] sm:text-[8px] font-bold truncate max-w-full mt-0.5 leading-none ${
+                          isBigWarp ? 'text-amber-200' : catStyle.badge
+                        }`}
+                      >
+                        {details.power.shortLabel}
+                      </span>
+                    </div>
+                  ) : null}
+                </button>
+              );
+            })}
 
-                {/* Preview Destination Marker */}
-                {isPreviewDest && (
-                  <span
-                    className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55 font-display text-[10px] font-bold tracking-wider ${
-                      attackPreview?.landingWarning ? 'text-amber-300' : 'text-red-300'
-                    }`}
-                  >
-                    {attackPreview?.triggersCollapse ? 'FALL' : 'DROP'}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Overflow-Visible 3D Tabletop Layer for Upright Standing Heroes, Beams & Callouts */}
-        <div className="pointer-events-none absolute inset-1.5 overflow-visible">
-          {/* Attack Trajectory Preview SVG Overlay */}
-          {previewLine && (
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-0 z-25 h-full w-full"
-            >
-              <line
-                x1={previewLine.x1}
-                y1={previewLine.y1}
-                x2={previewLine.x2}
-                y2={previewLine.y2}
-                stroke={previewLine.isWarning ? '#F59E0B' : '#EF4444'}
-                strokeWidth="0.9"
-                strokeDasharray="2 1.4"
-                strokeLinecap="round"
-              />
-              <circle
-                cx={previewLine.x2}
-                cy={previewLine.y2}
-                r="2.2"
-                fill={previewLine.isWarning ? '#F59E0B' : '#EF4444'}
-              />
-            </svg>
-          )}
-
-          {/* Live On-Board Attack Energy Beam & Impact Burst */}
-          {clashFx && activeBeam && (
-            <>
+            {/* Attack Preview Trajectory Overlay */}
+            {previewCoords && attackPreview && (
               <svg
-                key={clashFx.id}
+                className="absolute inset-0 w-full h-full pointer-events-none z-20"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 z-35 h-full w-full"
               >
                 <line
-                  x1={activeBeam.x1}
-                  y1={activeBeam.y1}
-                  x2={activeBeam.x2}
-                  y2={activeBeam.y2}
-                  stroke={clashFx.beamColor}
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  className="animate-board-beam"
-                />
-                <line
-                  x1={activeBeam.x1}
-                  y1={activeBeam.y1}
-                  x2={activeBeam.x2}
-                  y2={activeBeam.y2}
-                  stroke="#FFFFFF"
+                  x1={previewCoords.attacker.xPercent}
+                  y1={previewCoords.attacker.yPercent}
+                  x2={previewCoords.defenderStart.xPercent}
+                  y2={previewCoords.defenderStart.yPercent}
+                  stroke="#fb7185"
                   strokeWidth="0.9"
+                  strokeDasharray="2 1.5"
                   strokeLinecap="round"
-                  className="animate-board-beam"
+                  opacity="0.85"
                 />
-                <circle
-                  cx={clashFx.outcome === 'reflected' ? activeBeam.x1 : activeBeam.x2}
-                  cy={clashFx.outcome === 'reflected' ? activeBeam.y1 : activeBeam.y2}
-                  r="5.5"
-                  fill="none"
-                  stroke={clashFx.beamColor}
-                  strokeWidth="1.5"
-                  className="animate-shield-dome"
-                />
+                {attackPreview.defenderEndTile !== attackPreview.defenderStartTile && (
+                  <>
+                    <line
+                      x1={previewCoords.defenderStart.xPercent}
+                      y1={previewCoords.defenderStart.yPercent}
+                      x2={previewCoords.defenderEnd.xPercent}
+                      y2={previewCoords.defenderEnd.yPercent}
+                      stroke={attackPreview.willCollapse ? '#f59e0b' : '#f43f5e'}
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      cx={previewCoords.defenderEnd.xPercent}
+                      cy={previewCoords.defenderEnd.yPercent}
+                      r="2.4"
+                      fill={attackPreview.willCollapse ? '#f59e0b' : '#f43f5e'}
+                      opacity="0.85"
+                    />
+                  </>
+                )}
               </svg>
-              {(() => {
-                const c = getTileCoordinates(activeBeam.calloutTile);
-                return (
-                  <div
-                    key={`callout-${clashFx.id}`}
-                    className="animate-float-callout pointer-events-none absolute z-40 whitespace-nowrap rounded-md border border-white/25 bg-[#0B101B]/95 px-2 py-0.5 font-display text-sm font-extrabold tracking-wide text-amber-300 shadow-lg"
-                    style={{
-                      left: `${c.col * 10 + 5}%`,
-                      top: `${c.row * 10 + 2}%`,
-                    }}
-                  >
-                    {clashFx.boardCallout}
-                  </div>
-                );
-              })()}
-            </>
-          )}
+            )}
 
-          {/* Post-Attack / Signature On-Board Movement Trail (Tile X -> Tile Y) */}
-          {moveTrailFx && moveTrail && (
-            <>
+            {/* Post-Attack / Post-Collapse Visible Position Shift Trail (Tile X -> Tile Y) */}
+            {trailCoords && movementTrail && (
               <svg
-                key={`trail-${moveTrailFx.id}`}
+                key={movementTrail.id}
+                className="absolute inset-0 w-full h-full pointer-events-none z-25"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 z-28 h-full w-full"
               >
                 <defs>
-                  <marker
-                    id={`move-arrow-${moveTrailFx.id}`}
-                    viewBox="0 0 10 10"
-                    refX="6"
-                    refY="5"
-                    markerWidth="4.5"
-                    markerHeight="4.5"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill={moveTrail.stroke} />
-                  </marker>
+                  <filter id="trailGlow">
+                    <feGaussianBlur stdDeviation="0.9" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
                 </defs>
-                {/* Origin tile marker ring */}
-                <circle
-                  cx={moveTrail.x1}
-                  cy={moveTrail.y1}
-                  r="3.2"
-                  fill="rgba(15,23,42,0.75)"
-                  stroke={moveTrail.stroke}
-                  strokeWidth="1.1"
-                  strokeDasharray="1.8 1.2"
-                />
-                {/* Glow halo line */}
                 <line
-                  x1={moveTrail.x1}
-                  y1={moveTrail.y1}
-                  x2={moveTrail.x2}
-                  y2={moveTrail.y2}
-                  stroke={moveTrail.stroke}
-                  strokeOpacity="0.3"
-                  strokeWidth="3.4"
-                  strokeLinecap="round"
-                />
-                {/* Primary directional dashed trajectory with arrowhead */}
-                <line
-                  x1={moveTrail.x1}
-                  y1={moveTrail.y1}
-                  x2={moveTrail.x2}
-                  y2={moveTrail.y2}
-                  stroke={moveTrail.stroke}
-                  strokeWidth="1.35"
+                  x1={trailCoords.from.xPercent}
+                  y1={trailCoords.from.yPercent}
+                  x2={trailCoords.to.xPercent}
+                  y2={trailCoords.to.yPercent}
+                  stroke={movementTrail.color}
+                  strokeWidth="2.1"
                   strokeDasharray="2.4 1.6"
                   strokeLinecap="round"
-                  markerEnd={`url(#move-arrow-${moveTrailFx.id})`}
+                  filter="url(#trailGlow)"
+                  opacity="0.95"
                 />
-                {/* Destination tile landing ring */}
                 <circle
-                  cx={moveTrail.x2}
-                  cy={moveTrail.y2}
-                  r="4.2"
-                  fill="none"
-                  stroke={moveTrail.stroke}
-                  strokeWidth="1.3"
+                  cx={trailCoords.from.xPercent}
+                  cy={trailCoords.from.yPercent}
+                  r="2.3"
+                  fill="#090D14"
+                  stroke={movementTrail.color}
+                  strokeWidth="0.9"
+                />
+                <circle
+                  cx={trailCoords.to.xPercent}
+                  cy={trailCoords.to.yPercent}
+                  r="2.7"
+                  fill={movementTrail.color}
+                  opacity="0.92"
                 />
               </svg>
+            )}
 
-              {/* Floating Tile X -> Tile Y Callout Badge */}
+            {/* Floating Tile X -> Tile Y Movement Badge */}
+            {trailCoords && movementTrail && (
               <div
-                key={`trail-badge-${moveTrailFx.id}`}
-                data-testid="move-trail-badge"
-                className={`pointer-events-none absolute z-42 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-lg border-2 bg-[#090E18]/95 px-2.5 py-1 font-mono-num text-xs font-extrabold tracking-wide shadow-[0_10px_28px_rgba(0,0,0,0.8)] ${
-                  moveTrailFx.tone === 'boost'
-                    ? 'border-emerald-400 text-emerald-200'
-                    : moveTrailFx.tone === 'collapse'
-                    ? 'border-amber-400 text-amber-200'
-                    : 'border-rose-400 text-rose-200'
-                }`}
+                key={`trail-badge-${movementTrail.id}`}
                 style={{
-                  left: `${moveTrail.midX}%`,
-                  top: `${moveTrail.midY}%`,
+                  left: `${Math.min(
+                    82,
+                    Math.max(18, (trailCoords.from.xPercent + trailCoords.to.xPercent) / 2)
+                  )}%`,
+                  top: `${Math.min(
+                    86,
+                    Math.max(12, (trailCoords.from.yPercent + trailCoords.to.yPercent) / 2)
+                  )}%`,
+                  transform: 'translate(-50%, -50%)',
                 }}
+                className={`absolute z-40 pointer-events-none px-2.5 py-1 rounded-md border shadow-[0_8px_24px_rgba(0,0,0,0.85)] font-mono-num text-[10px] sm:text-xs font-extrabold whitespace-nowrap ${
+                  movementTrail.tone === 'collapse'
+                    ? 'bg-red-950/95 border-red-400 text-red-100'
+                    : movementTrail.tone === 'boost'
+                    ? 'bg-emerald-950/95 border-emerald-400 text-emerald-100'
+                    : 'bg-[#1A1510]/95 border-amber-400 text-amber-200'
+                }`}
+                data-testid="movement-trail-badge"
               >
-                {moveTrailFx.label}
+                {movementTrail.heroName}: Tile {movementTrail.fromTile} → Tile {movementTrail.toTile}
               </div>
-            </>
-          )}
+            )}
 
-          {/* Upright 3D Standing Hero Standees */}
-          <FigurineToken
-            player={match.players[0]}
-            tilePos={displayPositions[0]}
-            isActive={match.activeSlot === 0}
-            sharedTile={sharedTile}
-            isImpacted={impactSlot === 0}
-          />
-          <FigurineToken
-            player={match.players[1]}
-            tilePos={displayPositions[1]}
-            isActive={match.activeSlot === 1}
-            sharedTile={sharedTile}
-            isImpacted={impactSlot === 1}
-          />
+            {/* Live Attack Beam Overlay */}
+            {beamCoords && attackBeam && (
+              <svg
+                key={attackBeam.id}
+                className="absolute inset-0 w-full h-full pointer-events-none z-30"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <filter id="beamGlow">
+                    <feGaussianBlur stdDeviation="1.4" result="coloredBlur" />
+                    <feMerge>
+                      <feMergeNode in="coloredBlur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+                <line
+                  x1={beamCoords.from.xPercent}
+                  y1={beamCoords.from.yPercent}
+                  x2={beamCoords.to.xPercent}
+                  y2={beamCoords.to.yPercent}
+                  stroke={attackBeam.color}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  filter="url(#beamGlow)"
+                  className="animate-beam"
+                />
+                <line
+                  x1={beamCoords.from.xPercent}
+                  y1={beamCoords.from.yPercent}
+                  x2={beamCoords.to.xPercent}
+                  y2={beamCoords.to.yPercent}
+                  stroke="#ffffff"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                  className="animate-beam"
+                />
+                <circle
+                  cx={beamCoords.to.xPercent}
+                  cy={beamCoords.to.yPercent}
+                  r="4.5"
+                  fill={attackBeam.color}
+                  opacity="0.7"
+                  className="animate-ping"
+                />
+              </svg>
+            )}
+
+            {/* Animated Standing Hero Figurines (P1 Amber / P2 Sky) */}
+            {[
+              { idx: 0 as const, coords: p0Coords, hero: p0Hero, player: match.players[0] },
+              { idx: 1 as const, coords: p1Coords, hero: p1Hero, player: match.players[1] },
+            ].map(({ idx, coords, hero, player }) => {
+              const isActive = match.activePlayerIndex === idx && match.phase !== 'victory';
+              const isHopping = hoppingPlayer === idx;
+              const isHit = hitPlayer === idx;
+              const offsetX = sameTile ? (idx === 0 ? -12 : 12) : 0;
+              const offsetY = sameTile ? (idx === 0 ? -4 : 5) : 0;
+              const ringHex = idx === 0 ? '#fbbf24' : '#38bdf8';
+
+              return (
+                <div
+                  key={idx}
+                  data-testid={`hero-token-${idx}`}
+                  data-tile={displayTiles[idx]}
+                  style={{
+                    left: `${coords.xPercent}%`,
+                    top: `${coords.yPercent}%`,
+                    transform: `translate(calc(-50% + ${offsetX}px), calc(-62% + ${offsetY}px))`,
+                  }}
+                  className={`absolute pointer-events-none transition-all duration-180 ease-out ${
+                    isActive ? 'z-30' : 'z-20'
+                  }`}
+                >
+                  <div className="relative flex flex-col items-center">
+                    {/* Ground shadow */}
+                    <div
+                      className={`absolute -bottom-1 w-7 sm:w-9 h-2 sm:h-2.5 rounded-full bg-black/75 blur-[2px] transition-transform duration-150 ${
+                        isHopping ? 'scale-75 opacity-45' : 'scale-100 opacity-85'
+                      }`}
+                    />
+
+                    {/* Active turn pulsing aura */}
+                    {isActive && (
+                      <span
+                        className="absolute -bottom-1.5 w-9 h-3.5 sm:w-11 sm:h-4 rounded-full animate-ping opacity-55"
+                        style={{ backgroundColor: ringHex }}
+                      />
+                    )}
+
+                    {/* Standing Hero Standee */}
+                    <div
+                      className={`relative flex flex-col items-center ${
+                        isHopping ? 'animate-hero-hop' : ''
+                      } ${isHit ? 'animate-hit-flash' : ''}`}
+                    >
+                      <div
+                        className="relative w-8 h-9 sm:w-11 sm:h-12 md:w-12 md:h-14 rounded-t-xl rounded-b-lg p-[2px]"
+                        style={{
+                          background: `linear-gradient(180deg, ${ringHex}, #090d14)`,
+                          boxShadow: isActive
+                            ? `0 0 18px ${ringHex}, 0 8px 16px rgba(0,0,0,0.85)`
+                            : '0 6px 14px rgba(0,0,0,0.85)',
+                        }}
+                      >
+                        <img
+                          src={hero.avatar}
+                          alt={hero.name}
+                          draggable={false}
+                          className="w-full h-full object-cover object-top rounded-t-[10px] rounded-b-[6px]"
+                        />
+                      </div>
+
+                      {/* Pedestal Base Ring */}
+                      <div
+                        className="w-7 sm:w-10 h-1.5 sm:h-2 -mt-0.5 rounded-full border border-white/60 shadow-inner"
+                        style={{ backgroundColor: ringHex }}
+                      />
+                    </div>
+
+                    {/* Player Tag */}
+                    <span
+                      className={`-mt-0.5 px-1.5 py-[1px] rounded font-mono-num text-[7.5px] sm:text-[9px] font-extrabold uppercase shadow-md border border-black/40 ${
+                        idx === 0
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-sky-400 text-slate-950'
+                      }`}
+                    >
+                      {player.isAI ? 'AI' : `P${idx + 1}`}
+                    </span>
+
+                    {player.skipTurns > 0 && (
+                      <span className="absolute -top-2 -right-2 text-xs sm:text-sm drop-shadow animate-bounce">
+                        ❄️
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Floating Tile Inspector Tooltip */}
+          {inspectedTile && inspectedDetails?.power && (
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-xs px-3 py-2 rounded-lg bg-[#0D131F]/95 border border-amber-400/45 shadow-2xl backdrop-blur-md pointer-events-none">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">{inspectedDetails.power.icon}</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-white truncate">
+                      Tile {inspectedTile}: {inspectedDetails.power.name}
+                    </span>
+                    <span
+                      className={`font-mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                        inspectedDetails.category === 'self'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-fuchsia-500/20 text-fuchsia-300'
+                      }`}
+                    >
+                      {inspectedDetails.category === 'self' ? 'Boost' : 'Hazard'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                    {inspectedDetails.power.description}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

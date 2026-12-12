@@ -1,244 +1,137 @@
 import React from 'react';
-import { Lock, Sparkles, Swords, X, Zap } from 'lucide-react';
-import { ATTACK_POWERS, getHeroAttacks, HEROES } from '../game/catalog';
-import { getEffectiveAttackDamage } from '../game/engine';
-import { AttackSelection, MatchState, PlayerState } from '../game/types';
-import { PowerSticker } from './PowerStickers';
+import { HEROES, getHeroAttacks } from '../game/catalog';
+import { PlayerState } from '../game/types';
 
 interface HeroInspectorModalProps {
-  player: PlayerState;
-  match: MatchState;
-  onSelectAttack: (sel: AttackSelection) => void;
+  player: PlayerState | null;
   onClose: () => void;
 }
 
-export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({
-  player,
-  match,
-  onSelectAttack,
-  onClose,
-}) => {
-  const hero = HEROES[player.heroId];
-  const heroMoves = getHeroAttacks(player.heroId);
-  const isTurn = match.activeSlot === player.slot;
-  const onCooldown = player.attackCooldownTurns > 0;
-  const canAttackNow =
-    isTurn &&
-    !player.isAi &&
-    match.phase === 'pre_roll' &&
-    !match.hasAttackedThisTurn &&
-    !onCooldown &&
-    player.frozenTurns === 0;
+export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, onClose }) => {
+  if (!player) return null;
 
-  const xpPct = Math.max(0, Math.min(100, (player.xp / player.maxXp) * 100));
-  const unlockedCount = heroMoves.filter((m) => player.xp >= m.xpCost).length;
+  const hero = HEROES[player.heroId];
+  const heroAttacks = getHeroAttacks(player.heroId);
+  const xpPct = Math.round((player.xp / player.maxXp) * 100);
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="hero-inspector-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+      onClick={onClose}
       data-testid="hero-inspector-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#101725] shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex items-center gap-3.5 min-w-0">
+      <div
+        className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/45 bg-slate-950 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header Banner */}
+        <div className={`p-4 bg-gradient-to-r ${hero.primaryColor} flex items-center justify-between gap-3`}>
+          <div className="flex items-center gap-3 min-w-0">
             <img
-              src={hero.image}
+              src={hero.avatar}
               alt={hero.name}
-              referrerPolicy="no-referrer"
-              className="h-14 w-14 shrink-0 rounded-xl border-2 object-cover object-top"
-              style={{ borderColor: hero.accentHex }}
+              draggable={false}
+              className="w-16 h-16 rounded-2xl object-cover border-2 border-white/60 shadow-xl shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-                <span>{player.slot === 0 ? 'Player 1' : player.isAi ? 'CPU' : 'Player 2'}</span>
-                <span aria-hidden="true">·</span>
-                <span>{hero.universe}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num text-amber-300">Tile {player.position}</span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-black/45 text-[10px] font-black uppercase text-amber-200 tracking-wider">
+                  {player.isAI ? 'AI Rival' : `Player ${player.index + 1}`}
+                </span>
+                <span className="text-[11px] font-bold text-white/80">
+                  Tile {player.tile} · {player.hp}/{player.maxHp} HP
+                </span>
               </div>
-              <h2
-                id="hero-inspector-title"
-                className="font-display text-3xl font-extrabold leading-none tracking-wide text-white"
-              >
-                {hero.name}
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                <strong className="text-slate-200">{hero.passiveName}:</strong> {hero.passiveDesc}
-              </p>
+              <h2 className="text-xl font-black text-white truncate mt-0.5">{hero.name}</h2>
+              <p className="text-xs text-white/85 truncate">{hero.title}</p>
             </div>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Hero Moveset"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/15 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-black/35 hover:bg-black/55 text-white font-black cursor-pointer shrink-0"
+            aria-label="Close hero profile"
           >
-            <X className="h-4 w-4" />
+            ✕
           </button>
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto p-5 space-y-5">
-          {/* Live Power XP Charge Progress */}
-          <div className="rounded-xl border border-amber-400/30 bg-[#141D2E] p-3.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-bold text-amber-300">
-                <Zap className="h-3.5 w-3.5" />
-                Current Power XP
-              </span>
-              <span className="font-mono-num font-bold text-white">
-                {player.xp} / {player.maxXp} XP · {unlockedCount}/{heroMoves.length} Unlocked
+        <div className="p-4 overflow-y-auto space-y-4">
+          {/* Passive & Signature */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="rounded-xl bg-slate-900 border border-slate-800 p-3">
+              <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">
+                Passive · {hero.passiveName}
+              </div>
+              <p className="text-xs text-slate-300 mt-1 leading-snug">{hero.passiveDesc}</p>
+            </div>
+            <div className="rounded-xl bg-slate-900 border border-amber-500/30 p-3">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                1× Signature · {hero.signatureName}
+              </div>
+              <p className="text-xs text-slate-300 mt-1 leading-snug">{hero.signatureDesc}</p>
+            </div>
+          </div>
+
+          {/* Power XP Progress */}
+          <div className="rounded-xl bg-slate-900/90 border border-violet-500/35 p-3">
+            <div className="flex items-center justify-between text-xs font-black mb-1.5">
+              <span className="text-violet-300 uppercase tracking-wider">Power XP Charge</span>
+              <span className="text-white tabular-nums">
+                {player.xp} / {player.maxXp} XP
               </span>
             </div>
-            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
+            <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-sky-400 transition-all duration-300"
+                className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-amber-300"
                 style={{ width: `${xpPct}%` }}
               />
             </div>
-            <p className="mt-2 text-[11px] text-slate-400">
-              Every dice roll charges Power XP (higher rolls give more XP!). Use any unlocked attack{' '}
-              <strong className="text-slate-200">before rolling</strong> on your turn.
-            </p>
           </div>
 
-          {/* Hero XP-Tiered Attack List */}
+          {/* 4 Hero Attacks */}
           <div>
-            <div className="mb-2.5 flex items-center justify-between">
-              <h3 className="flex items-center gap-1.5 font-display text-xl font-bold tracking-wide text-red-300">
-                <Swords className="h-4 w-4" />
-                {hero.name}&apos;s XP Attack Moveset
-              </h3>
-              <span className="text-[11px] text-slate-400">
-                {onCooldown ? (
-                  <span className="font-semibold text-amber-300">
-                    Cooldown: wait {player.attackCooldownTurns} more turn
-                    {player.attackCooldownTurns > 1 ? 's' : ''}
-                  </span>
-                ) : canAttackNow ? (
-                  'Tap an unlocked attack to target rival'
-                ) : isTurn && match.hasAttackedThisTurn ? (
-                  'Already attacked this turn — tap die to roll!'
-                ) : (
-                  'Available before rolling on your turn'
-                )}
-              </span>
-            </div>
-
+            <h3 className="text-xs font-black uppercase tracking-wider text-rose-300 mb-2">
+              ⚔️ Hero Attacks (Unlocked with Power XP)
+            </h3>
             <div className="space-y-2">
-              {heroMoves.map((move) => {
-                const unlocked = player.xp >= move.xpCost;
-                const remainingXp = Math.max(0, move.xpCost - player.xp);
-                const effDmg = getEffectiveAttackDamage(player, move.id);
-                const clickable = unlocked && canAttackNow;
-
+              {heroAttacks.map((atk) => {
+                const unlocked = player.xp >= atk.xpCost;
                 return (
-                  <button
-                    key={move.id}
-                    type="button"
-                    disabled={!clickable}
-                    onClick={() => {
-                      if (!clickable) return;
-                      onSelectAttack({ source: 'hero', attackId: move.id });
-                      onClose();
-                    }}
-                    className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-all ${
-                      clickable
-                        ? 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300 hover:bg-amber-500/18 cursor-pointer'
-                        : unlocked
-                        ? 'border-emerald-400/35 bg-emerald-950/20 opacity-90 cursor-default'
-                        : 'border-white/[0.08] bg-[#0B101A] opacity-60 cursor-not-allowed'
+                  <div
+                    key={atk.id}
+                    className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+                      unlocked
+                        ? 'bg-slate-900 border-rose-400/45'
+                        : 'bg-slate-900/50 border-slate-800 opacity-65'
                     }`}
                   >
-                    <PowerSticker id={move.sticker} className="h-9 w-9 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-white">{move.name}</span>
-                        <span
-                          className={`font-mono-num flex items-center gap-1 text-[11px] font-bold ${
-                            unlocked ? 'text-emerald-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {unlocked ? (
-                            <>
-                              <Sparkles className="h-3 w-3" />
-                              {move.xpCost} XP · READY
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="h-3 w-3" />
-                              {move.xpCost} XP (Need +{remainingXp})
-                            </>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-xl shrink-0">{atk.icon}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white flex items-center gap-2">
+                          <span>{atk.name}</span>
+                          {unlocked && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 uppercase">
+                              Ready
+                            </span>
                           )}
-                        </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                          {atk.description}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-300">
-                        <span className="font-mono-num font-bold text-red-300">-{effDmg} HP</span>
-                        {move.knockback > 0 && (
-                          <span className="font-mono-num text-amber-200"> · -{move.knockback} tiles</span>
-                        )}
-                        {move.freezeTurns > 0 && (
-                          <span className="font-semibold text-cyan-300"> · Skip 1 Turn</span>
-                        )}
-                        {' — '}
-                        <span className="text-slate-400">{move.description}</span>
-                      </p>
                     </div>
-                  </button>
+                    <span className="px-2 py-1 rounded-lg bg-violet-500/20 text-violet-200 text-xs font-black shrink-0">
+                      {atk.xpCost} XP
+                    </span>
+                  </div>
                 );
               })}
             </div>
           </div>
-
-          {/* Bonus Board Attack Cards if any */}
-          {player.attacks.length > 0 && (
-            <div>
-              <h3 className="mb-2 font-display text-lg font-bold tracking-wide text-amber-300">
-                Bonus Board Attack Cards (0 XP)
-              </h3>
-              <div className="space-y-2">
-                {player.attacks.map((atkId, idx) => {
-                  const atk = ATTACK_POWERS[atkId];
-                  if (!atk) return null;
-                  const effDmg = getEffectiveAttackDamage(player, atk.id);
-                  return (
-                    <button
-                      key={`${atkId}-${idx}`}
-                      type="button"
-                      disabled={!canAttackNow}
-                      onClick={() => {
-                        if (!canAttackNow) return;
-                        onSelectAttack({ source: 'vault', vaultIndex: idx, attackId: atk.id });
-                        onClose();
-                      }}
-                      className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-all ${
-                        canAttackNow
-                          ? 'border-red-400/50 bg-red-950/25 hover:border-amber-400 cursor-pointer'
-                          : 'border-white/10 bg-[#0B101A] opacity-75 cursor-default'
-                      }`}
-                    >
-                      <PowerSticker id={atk.sticker} className="h-8 w-8 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-white">{atk.name}</span>
-                          <span className="font-mono-num text-emerald-300">FREE · 0 XP</span>
-                        </div>
-                        <div className="font-mono-num text-[11px] text-slate-300">
-                          -{effDmg} HP
-                          {atk.knockback > 0 ? ` · -${atk.knockback} tiles` : ''}
-                          {atk.freezeTurns > 0 ? ' · Skip 1 Turn' : ''}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

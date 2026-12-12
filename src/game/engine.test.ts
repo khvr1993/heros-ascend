@@ -1,198 +1,222 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BOARD_TILES } from './catalog';
+import {
+  ATTACK_COOLDOWN_TURNS,
+  SELF_POWER_UPS,
+  SPECIAL_TILES,
+  SPECIAL_TILE_MAP,
+  WIN_TILE,
+} from './catalog';
 import {
   activateHeroSignature,
-  applyHealthCollapse,
-  calculateRollXpGain,
-  chooseAiStance,
+  chooseAiAttackSelection,
+  chooseAiDiceMode,
   createInitialMatch,
+  endTurn,
   getTileCoordinates,
   initiateAttack,
   previewAttackOutcome,
   resolveDiceMove,
-  selectBestDefenseIndex,
+  setDiceMode,
 } from './engine';
 
-test('Boustrophedon board coordinates map tiles 1, 10, 11, 20, and 100 accurately', () => {
-  assert.deepEqual(getTileCoordinates(1), { row: 9, col: 0 });
-  assert.deepEqual(getTileCoordinates(10), { row: 9, col: 9 });
-  assert.deepEqual(getTileCoordinates(11), { row: 8, col: 9 });
-  assert.deepEqual(getTileCoordinates(20), { row: 8, col: 0 });
-  assert.deepEqual(getTileCoordinates(100), { row: 0, col: 0 });
+test('10x10 Boustrophedon serpentine coordinates map correctly', () => {
+  const t1 = getTileCoordinates(1);
+  const t10 = getTileCoordinates(10);
+  const t11 = getTileCoordinates(11);
+  const t20 = getTileCoordinates(20);
+  const t100 = getTileCoordinates(100);
+
+  assert.equal(t1.row, 9);
+  assert.equal(t1.col, 0);
+  assert.equal(t10.row, 9);
+  assert.equal(t10.col, 9);
+  assert.equal(t11.row, 8);
+  assert.equal(t11.col, 9);
+  assert.equal(t20.row, 8);
+  assert.equal(t20.col, 0);
+  assert.equal(t100.row, 0);
+  assert.equal(t100.col, 0);
 });
 
-test('Board has fewer rare Defense tiles (4) and prominent Attack tiles (>=12)', () => {
-  const defCount = BOARD_TILES.filter((t) => t.special?.category === 'defense').length;
-  const atkCount = BOARD_TILES.filter((t) => t.special?.category === 'attack').length;
-  assert.equal(defCount, 4);
-  assert.ok(atkCount >= 12, `Expected >=12 attack tiles, got ${atkCount}`);
+test('board special tiles ONLY contain Boost/Heal (self) and Hazard — zero attacks, zero defenses', () => {
+  assert.ok(SPECIAL_TILES.length >= 24, 'Board should have rich special tile coverage');
+  for (const tile of SPECIAL_TILES) {
+    assert.ok(
+      tile.category === 'self' || tile.category === 'hazard',
+      `Unexpected tile category ${String(tile.category)} on tile ${tile.tile}`
+    );
+  }
+
+  // Verify big +20 Hyper Warp tiles exist on the board
+  const plus20Tiles = SPECIAL_TILES.filter(
+    (t) => t.category === 'self' && SELF_POWER_UPS[t.powerId]?.advanceSpaces === 20
+  );
+  assert.ok(plus20Tiles.length >= 2, 'Board should include +20 Hyper Warp boost tiles');
+
+  // Verify pure health tiles exist on the board
+  const healTiles = SPECIAL_TILES.filter(
+    (t) => t.category === 'self' && (SELF_POWER_UPS[t.powerId]?.healHp ?? 0) >= 25
+  );
+  assert.ok(healTiles.length >= 4, 'Board should include big Health Restore tiles');
 });
 
-test('Rolling higher dice charges more Power XP and automatically passes turn (attacks happen before rolling)', () => {
-  const lowXp = calculateRollXpGain(1, 1, 1, () => 0);
-  const highXp = calculateRollXpGain(6, 1, 1, () => 0);
-  const underdogXp = calculateRollXpGain(3, 10, 40, () => 0);
-  const evenXp = calculateRollXpGain(3, 40, 40, () => 0);
+test('landing on +20 Hyper Warp tile moves player forward by 20 spaces', () => {
+  let state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 8; // Roll 4 -> lands on Tile 12 (hyper_warp +20 -> Tile 32)
+  assert.equal(SPECIAL_TILE_MAP[12]?.powerId, 'hyper_warp');
 
-  assert.ok(highXp > lowXp, 'Roll 6 should charge more XP than Roll 1');
-  assert.ok(underdogXp > evenXp, 'Trailing player should get Underdog XP bonus');
-
-  const match = createInitialMatch('thor', 'goku', '2p');
-  const afterRoll = resolveDiceMove(match, 'standard', 4, 4, 0, 18);
-  assert.equal(afterRoll.players[0].xp, 18);
-  assert.equal(afterRoll.activeSlot, 1, 'Turn should pass to Player 2 right after rolling');
-  assert.equal(afterRoll.phase, 'pre_roll');
+  const { nextState, movePath } = resolveDiceMove(state, 4);
+  assert.equal(nextState.players[0].tile, 32);
+  assert.equal(movePath[movePath.length - 1], 32);
+  assert.ok(nextState.players[0].xp > 0, 'Rolling and boosting should charge Power XP');
 });
 
-test('Hero XP attacks stay locked below threshold, unlock at threshold, spend XP, and only fire pre-roll', () => {
-  const match = createInitialMatch('thor', 'goku', '2p');
-  match.players[0].xp = 20;
-  match.players[1].position = 20;
+test('landing on Health tile restores HP up to maxHp', () => {
+  let state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 20;
+  state.players[0].hp = 60;
+  // Roll 3 -> Tile 23 (senzu_bean: +35 HP)
+  assert.equal(SPECIAL_TILE_MAP[23]?.powerId, 'senzu_bean');
 
-  // Below 25 XP: Mjolnir Toss cannot fire
-  const blockedAttempt = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(blockedAttempt.players[1].hp, 100);
-  assert.equal(blockedAttempt.hasAttackedThisTurn, false);
-
-  // At 30 XP: Mjolnir Toss unlocks, spends 25 XP, deals 15 + 5 (Thor passive) = 20 HP & -3 tiles
-  match.players[0].xp = 30;
-  const fired = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(fired.players[0].xp, 5);
-  assert.equal(fired.players[1].hp, 80);
-  assert.equal(fired.players[1].position, 17);
-  assert.equal(fired.hasAttackedThisTurn, true);
-  assert.equal(fired.phase, 'pre_roll', 'Player still rolls their dice after attacking pre-roll');
+  const { nextState } = resolveDiceMove(state, 3);
+  assert.equal(nextState.players[0].tile, 23);
+  assert.equal(nextState.players[0].hp, 95);
 });
 
-test('Best Defense automatically triggers when attacked (no manual prompt required)', () => {
-  const match = createInitialMatch('goku', 'captain', '2p');
-  match.players[0].xp = 75;
-  match.players[1].position = 30;
-  match.players[1].defenses = ['bat_grapple', 'mirror_dimension', 'vibranium_shield'];
+test('landing on Hazard tile drains HP and knocks player back', () => {
+  let state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 13;
+  state.players[0].hp = 100;
+  // Roll 3 -> Tile 16 (loki_trap: -15 HP, -5 spaces -> Tile 11)
+  assert.equal(SPECIAL_TILE_MAP[16]?.powerId, 'loki_trap');
 
-  // Best defense against heavy 35 HP + 6 knockback Kamehameha should pick Mirror Dimension
-  const bestIdx = selectBestDefenseIndex(match.players[1], 35, 6, 0);
-  assert.equal(bestIdx, 1);
-
-  const afterAttack = initiateAttack(match, { source: 'hero', attackId: 'goku_kamehameha_wave' });
-  assert.equal(afterAttack.phase, 'pre_roll');
-  assert.equal(afterAttack.lastAttackOutcome?.outcome, 'reflected');
-  assert.equal(afterAttack.lastAttackOutcome?.defenseUsedId, 'mirror_dimension');
-  assert.equal(afterAttack.players[1].hp, 100, 'Defender took zero damage');
-  assert.equal(afterAttack.players[0].hp, 82, 'Attacker took 50% reflected damage (rounded)');
-  assert.equal(afterAttack.players[1].defenses.length, 2, 'Auto-used Mirror Dimension consumed');
+  const { nextState } = resolveDiceMove(state, 3);
+  assert.equal(nextState.players[0].hp, 85);
+  assert.equal(nextState.players[0].tile, 11);
 });
 
-test('Health Collapse drops progress by 50% (Tile 50 -> Tile 25) and grants Second Wind HP + XP', () => {
-  const match = createInitialMatch('thor', 'goku', '2p');
-  const goku = { ...match.players[1], position: 50, hp: -5, xp: 10 };
-  const result = applyHealthCollapse(goku);
-  assert.equal(result.collapsed, true);
-  assert.equal(result.droppedPos, 25);
-  assert.equal(result.player.position, 25);
-  assert.equal(result.player.hp, 75, 'Goku Zenkai Surge revives at 75 HP');
-  assert.equal(result.player.xp, 45, 'Goku Zenkai Surge adds +35 Power XP');
+test('Hero XP attack reduces rival HP, knocks rival down tiles, and applies passives (no defenses)', () => {
+  let state = createInitialMatch('thor', 'captain', 'pvp');
+  state.players[0].xp = 70;
+  state.players[1].tile = 40;
+  state.players[1].hp = 115;
+
+  // Thor Stormbreaker Cleave: 35 base + 5 Thor passive = 40 raw -> Captain America 20% grit = 32 dmg, -7 tiles
+  const next = initiateAttack(state, { source: 'hero', attackId: 'thor_stormbreaker_cleave' });
+
+  assert.equal(next.players[0].xp, 0);
+  assert.equal(next.players[0].attackCooldown, ATTACK_COOLDOWN_TURNS);
+  assert.equal(next.players[1].hp, 83);
+  assert.equal(next.players[1].tile, 33);
+  assert.equal(next.lastAttackOutcome?.outcome, 'hit');
+  assert.equal(next.lastAttackOutcome?.defenderStartTile, 40);
+  assert.equal(next.lastAttackOutcome?.defenderEndTile, 33);
 });
 
-test('Mind-game preview warns when knockback drops opponent onto a power-up tile', () => {
-  const match = createInitialMatch('spider', 'thor', '2p');
-  match.players[0].xp = 30;
-  match.players[1].position = 25; // Tile 25 - 4 (Web Yank) = Tile 21 (Bifrost Warp +10!)
+test('Health Collapse drops rival by 50% of progress and revives with Second Wind', () => {
+  let state = createInitialMatch('goku', 'thor', 'pvp');
+  state.players[0].xp = 95;
+  state.players[1].tile = 60;
+  state.players[1].hp = 35;
 
-  const preview = previewAttackOutcome(match, 0, {
-    source: 'hero',
-    attackId: 'spider_web_yank',
-  });
-  assert.ok(preview !== null);
-  assert.equal(preview.projectedTargetPos, 21);
-  assert.ok(preview.landingWarning?.includes('Bifrost Warp'));
+  // Goku Spirit Bomb: 50 HP damage, -10 knockback (60 -> 50), HP hits 0 -> 50% collapse (50 -> 25)!
+  const next = initiateAttack(state, { source: 'hero', attackId: 'goku_spirit_bomb' });
+
+  assert.equal(next.lastAttackOutcome?.outcome, 'collapse');
+  assert.equal(next.players[1].tile, 25);
+  assert.equal(next.players[1].hp, 60);
+  assert.equal(next.players[1].collapses, 1);
 });
 
-test('Skip-Turn attack (Solar Flare / Thunder Shock) forces opponent to skip next dice roll', () => {
-  const match = createInitialMatch('goku', 'thor', '2p');
-  match.players[0].xp = 50;
-  match.players[1].position = 20;
+test('attack preview warns when knocking rival onto a +20 Hyper Warp boost tile', () => {
+  const state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].xp = 30;
+  state.players[1].tile = 16; // Mjolnir Toss knocks back 4 -> Tile 12 (Hyper Warp +20!)
 
-  const stunned = initiateAttack(match, { source: 'hero', attackId: 'goku_solar_flare' });
-  assert.equal(stunned.players[1].frozenTurns, 1);
-  assert.equal(stunned.lastAttackOutcome?.outcome, 'frozen');
-
-  // Goku now rolls his dice to finish turn 1
-  const afterGokuRoll = resolveDiceMove(stunned, 'standard', 2, 2, 0, 12);
-  assert.equal(afterGokuRoll.activeSlot, 1);
-
-  // Thor's turn: frozen -> skips movement & thaws back to Goku
-  const afterThorSkip = resolveDiceMove(afterGokuRoll, 'standard', 0, 0, 0, 0);
-  assert.equal(afterThorSkip.players[1].position, 20);
-  assert.equal(afterThorSkip.players[1].frozenTurns, 0);
-  assert.equal(afterThorSkip.activeSlot, 0);
+  const preview = previewAttackOutcome(state, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.ok(preview);
+  assert.equal(preview.defenderEndTile, 12);
+  assert.equal(preview.landingTileCategory, 'self');
+  assert.ok(preview.warningText?.includes('Hyper Warp'));
 });
 
-test('Reaching Tile 100 via dice roll or Hero Signature triggers victory state', () => {
-  const match = createInitialMatch('goku', 'thor', '2p');
-  match.players[0].position = 95;
-  const winBySig = activateHeroSignature(match);
-  assert.equal(winBySig.phase, 'victory');
-  assert.equal(winBySig.winnerSlot, 0);
+test('2-turn attack cooldown blocks back-to-back attacks and decrements cleanly across turns', () => {
+  let state = createInitialMatch('batman', 'goku', 'pvp');
+  state.players[0].xp = 100;
+  state.players[1].tile = 30;
+
+  // Attack 1 succeeds -> cooldown = 2
+  state = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
+  assert.equal(state.players[0].attackCooldown, 2);
+
+  // Immediate Attack 2 blocked
+  const blockedSameTurn = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
+  assert.equal(blockedSameTurn, state);
+
+  // End P1 turn -> P2 turn -> back to P1 turn (cooldown ticks 2 -> 1)
+  state = endTurn(state, 1);
+  state = endTurn(state, 0);
+  assert.equal(state.players[0].attackCooldown, 1);
+  assert.equal(
+    initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' }),
+    state,
+    'Attack must still be blocked when cooldown is 1'
+  );
+
+  // Another full cycle (cooldown ticks 1 -> 0)
+  state = endTurn(state, 1);
+  state = endTurn(state, 0);
+  assert.equal(state.players[0].attackCooldown, 0);
+
+  const allowedAgain = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
+  assert.notEqual(allowedAgain, state);
+  assert.equal(allowedAgain.players[0].attackCooldown, 2);
 });
 
-test('Extra dice modes (Power Dash +2 & Precision Step 1-3) default to OFF and restrict AI to standard rolls', () => {
-  const classic = createInitialMatch('thor', 'goku', 'ai');
-  assert.equal(classic.diceModesEnabled, false);
-  classic.activeSlot = 1;
-  classic.players[1].position = 95;
-  assert.equal(chooseAiStance(classic), 'standard');
+test('stunned player is blocked from attacking (both human and AI) and skips next roll', () => {
+  let state = createInitialMatch('thor', 'goku', 'ai');
+  state.players[0].xp = 50;
+  state.players[1].xp = 90;
+  state.players[1].tile = 25;
 
-  const advanced = createInitialMatch('thor', 'goku', 'ai', true);
-  assert.equal(advanced.diceModesEnabled, true);
-  advanced.activeSlot = 1;
-  advanced.players[1].position = 95;
-  assert.equal(chooseAiStance(advanced), 'power_dash');
+  // Thor uses Thunder Shock (skipTurn: true)
+  state = initiateAttack(state, { source: 'hero', attackId: 'thor_thunder_shock' });
+  assert.equal(state.players[1].skipTurns, 1);
+
+  // Switch to Goku (stunned)
+  state = endTurn(state, 1);
+  assert.equal(chooseAiAttackSelection(state), null, 'Stunned AI must not choose an attack');
+  assert.equal(
+    initiateAttack(state, { source: 'hero', attackId: 'goku_ki_volley' }),
+    state,
+    'Stunned player must be blocked from attacking'
+  );
+
+  // Resolve stunned turn -> skips roll and passes turn back to Thor
+  const { nextState, rawRoll } = resolveDiceMove(state);
+  assert.equal(rawRoll, 0);
+  assert.equal(nextState.players[1].skipTurns, 0);
+  assert.equal(nextState.activePlayerIndex, 0);
 });
 
-test('Using an attack enforces a 2-turn cooldown before the player can attack again', () => {
-  let match = createInitialMatch('thor', 'goku', '2p');
-  match.players[0].xp = 100;
-  match.players[1].position = 20;
+test('Extra Dice Modes default OFF and prevent Dash/Precision selection when disabled', () => {
+  let state = createInitialMatch('thor', 'goku', 'ai');
+  assert.equal(state.diceModesEnabled, false);
 
-  // Turn 1: Thor attacks -> cooldown becomes 2
-  match = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(match.players[0].attackCooldownTurns, 2);
+  state = setDiceMode(state, 'dash');
+  assert.equal(state.selectedDiceMode, 'standard');
 
-  // Thor rolls to end Turn 1 (cooldown stays 2 because he attacked on Turn 1)
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
-  assert.equal(match.players[0].attackCooldownTurns, 2);
-  // Goku rolls Turn 1
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+  state.players[1].tile = 98;
+  state.activePlayerIndex = 1;
+  assert.equal(chooseAiDiceMode(state), 'standard');
+});
 
-  // Turn 2: Thor's cooldown is 2 -> attack attempt is blocked!
-  assert.equal(match.activeSlot, 0);
-  assert.equal(match.players[0].attackCooldownTurns, 2);
-  const blockedTurn2 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(blockedTurn2.players[0].stats.attacksUsed, 1);
-
-  // Thor finishes Turn 2 without attacking -> cooldown decrements 2 -> 1
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
-  assert.equal(match.players[0].attackCooldownTurns, 1);
-  // Goku rolls Turn 2
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
-
-  // Turn 3: Thor's cooldown is 1 -> still blocked!
-  assert.equal(match.activeSlot, 0);
-  assert.equal(match.players[0].attackCooldownTurns, 1);
-  const blockedTurn3 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(blockedTurn3.players[0].stats.attacksUsed, 1);
-
-  // Thor finishes Turn 3 without attacking -> cooldown decrements 1 -> 0
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
-  assert.equal(match.players[0].attackCooldownTurns, 0);
-  // Goku rolls Turn 3
-  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
-
-  // Turn 4: Thor's cooldown is 0 -> can attack again!
-  assert.equal(match.activeSlot, 0);
-  const allowedTurn4 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
-  assert.equal(allowedTurn4.players[0].stats.attacksUsed, 2);
-  assert.equal(allowedTurn4.players[0].attackCooldownTurns, 2);
+test('reaching Tile 100 via roll or Hero Signature triggers victory', () => {
+  let state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 95;
+  const { nextState } = activateHeroSignature(state); // Thor +8 -> Tile 100
+  assert.equal(nextState.players[0].tile, WIN_TILE);
+  assert.equal(nextState.phase, 'victory');
+  assert.equal(nextState.winnerIndex, 0);
 });

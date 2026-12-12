@@ -1,197 +1,152 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, FlipVertical2, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import {
+  BookOpen,
+  FlipVertical2,
+  Pause,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  AttackClashOverlay,
+  AttackClashVisual,
+} from './components/AttackClashOverlay';
+import {
+  ActiveDiceThrow,
+  DiceThrowOverlay,
+} from './components/DiceThrowOverlay';
+import { ActiveBeam, HeroBoard, MovementTrail } from './components/HeroBoard';
+import { HeroInspectorModal } from './components/HeroInspectorModal';
+import { MobilePowerDrawer } from './components/MobilePowerDrawer';
+import { CodexModal, VictoryModal } from './components/Modals';
+import { PlayerDock } from './components/PlayerDock';
+import { TitleScreen } from './components/TitleScreen';
 import { soundEngine } from './game/audio';
-import { ATTACK_POWERS, DEFENSE_POWERS, HEROES, WIN_TILE } from './game/catalog';
+import { ATTACK_POWERS, HEROES } from './game/catalog';
 import {
   activateHeroSignature,
-  calculateRollXpGain,
   chooseAiAttackSelection,
-  chooseAiStance,
+  chooseAiDiceMode,
   createInitialMatch,
   initiateAttack,
   previewAttackOutcome,
   resolveDiceMove,
-  resolveInventorySwap,
-  rollDiceForStance,
+  setDiceMode,
+  shouldAiUseSignature,
 } from './game/engine';
+import { PausableScheduler } from './game/scheduler';
 import {
-  clearSavedMatchFromIndexedDB,
-  loadMatchFromIndexedDB,
   SavedMatchSnapshot,
-  saveMatchToIndexedDB,
+  clearMatchProgress,
+  loadMatchProgress,
+  saveMatchProgress,
 } from './game/storage';
 import {
-  AppScreenState,
   AttackSelection,
+  DiceMode,
   GameMode,
   HeroId,
   MatchState,
-  MoveStance,
 } from './game/types';
-import { AttackClashFX, AttackClashOverlay, ClashOutcomeKind } from './components/AttackClashOverlay';
-import { DiceThrowFX, DiceThrowOverlay } from './components/DiceThrowOverlay';
-import { HeroBoard, MoveTrailFX } from './components/HeroBoard';
-import { HeroInspectorModal } from './components/HeroInspectorModal';
-import { MobilePowerDrawer } from './components/MobilePowerDrawer';
-import { CodexModal, InventorySwapModal, PauseModal, VictoryModal } from './components/Modals';
-import { PlayerDock } from './components/PlayerDock';
-import { PowerSticker } from './components/PowerStickers';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { TitleScreen } from './components/TitleScreen';
 
-const ATTACK_BEAM_COLORS: Record<string, string> = {
-  stormbreaker: '#38BDF8',
-  thor_mjolnir_toss: '#38BDF8',
-  thor_thunder_shock: '#67E8F9',
-  thor_stormbreaker_cleave: '#38BDF8',
-  thor_bifrost_overdrive: '#818CF8',
-  repulsor: '#F59E0B',
-  cap_shield_ricochet: '#EF4444',
-  cap_concussion_bash: '#38BDF8',
-  cap_vibranium_slam: '#EF4444',
-  cap_assemble_strike: '#F59E0B',
-  spider_web_yank: '#F43F5E',
-  spider_web_cocoon: '#E2E8F0',
-  spider_iron_barrage: '#F59E0B',
-  spider_symbiote_slam: '#C084FC',
-  bat_twin_batarangs: '#FBBF24',
-  bat_cryo_emp: '#38BDF8',
-  bat_missile_strike: '#F59E0B',
-  bat_knight_protocol: '#94A3B8',
-  goku_ki_volley: '#FBBF24',
-  goku_solar_flare: '#FEF08A',
-  goku_kamehameha_wave: '#0EA5E9',
-  goku_spirit_bomb: '#38BDF8',
-  kamehameha: '#0EA5E9',
-  time_freeze: '#34D399',
-  web_snare: '#F87171',
-  batarang_emp: '#FBBF24',
-};
-
-const STORAGE_KEY = 'hero_ascent_prefs_v1';
-
-interface SavedPrefs {
-  p1Hero: HeroId;
-  p2Hero: HeroId;
-  mode: GameMode;
-  diceModesEnabled: boolean;
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-function loadSavedPrefs(): SavedPrefs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedPrefs>;
-      if (parsed.p1Hero && parsed.p2Hero && parsed.mode) {
-        return {
-          p1Hero: parsed.p1Hero in HEROES ? parsed.p1Hero : 'thor',
-          p2Hero: parsed.p2Hero in HEROES ? parsed.p2Hero : 'goku',
-          mode: parsed.mode === 'ai' ? 'ai' : '2p',
-          diceModesEnabled: parsed.diceModesEnabled === true,
-        };
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { p1Hero: 'thor', p2Hero: 'goku', mode: '2p', diceModesEnabled: false };
-}
+const MATCH_STATE_WINDOW_KEY = '__HERO_ASCENT_STATE__';
 
-export default function App() {
-  const initialPrefs = useMemo(() => loadSavedPrefs(), []);
-  const autoStart = useMemo(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('autostart') === '1';
-    } catch {
-      return false;
-    }
-  }, []);
+export function App() {
+  const [screen, setScreen] = useState<'title' | 'game'>('title');
+  const [p1Hero, setP1Hero] = useState<HeroId>('thor');
+  const [p2Hero, setP2Hero] = useState<HeroId>('goku');
+  const [gameMode, setGameMode] = useState<GameMode>('pvp');
+  const [diceModesEnabled, setDiceModesEnabled] = useState<boolean>(false);
 
-  const [p1Hero, setP1Hero] = useState<HeroId>(initialPrefs.p1Hero);
-  const [p2Hero, setP2Hero] = useState<HeroId>(initialPrefs.p2Hero);
-  const [mode, setMode] = useState<GameMode>(initialPrefs.mode);
-  const [diceModesEnabled, setDiceModesEnabled] = useState<boolean>(
-    initialPrefs.diceModesEnabled
-  );
-
-  const [screen, setScreen] = useState<AppScreenState>(autoStart ? 'playing' : 'title');
   const [match, setMatch] = useState<MatchState>(() =>
-    createInitialMatch(
-      initialPrefs.p1Hero,
-      initialPrefs.p2Hero,
-      initialPrefs.mode,
-      initialPrefs.diceModesEnabled
-    )
+    createInitialMatch('thor', 'goku', 'pvp', false)
   );
-  const [displayPositions, setDisplayPositions] = useState<[number, number]>([1, 1]);
-  const [stance, setStance] = useState<MoveStance>('standard');
-  const [diceValues, setDiceValues] = useState<[number, number]>([6, 6]);
-  const [diceRolling, setDiceRolling] = useState<boolean>(false);
-  const [rollCounts, setRollCounts] = useState<[number, number]>([0, 0]);
-  const [flipP2Tabletop, setFlipP2Tabletop] = useState<boolean>(false);
-
+  const [displayTiles, setDisplayTiles] = useState<[number, number]>([1, 1]);
+  const [hoppingPlayer, setHoppingPlayer] = useState<0 | 1 | null>(null);
+  const [hitPlayer, setHitPlayer] = useState<0 | 1 | null>(null);
+  const [isAnimating, setIsAnimating] = useState(false);
+  const [isRollingDie, setIsRollingDie] = useState(false);
+  const [rollingPlayerIndex, setRollingPlayerIndex] = useState<0 | 1 | null>(null);
+  const [playerDieValues, setPlayerDieValues] = useState<[number, number]>([6, 6]);
+  const [activeDiceThrow, setActiveDiceThrow] = useState<ActiveDiceThrow | null>(null);
   const [selectedAttack, setSelectedAttack] = useState<AttackSelection | null>(null);
-  const [hoveredAttack, setHoveredAttack] = useState<AttackSelection | null>(null);
-  const [inspectedSlot, setInspectedSlot] = useState<0 | 1 | null>(null);
-  const [mobileDrawer, setMobileDrawer] = useState<{
-    slot: 0 | 1;
-    tab: 'attacks' | 'defenses';
-  } | null>(null);
-  const [impactSlot, setImpactSlot] = useState<0 | 1 | null>(null);
-  const [clashFx, setClashFx] = useState<AttackClashFX | null>(null);
-  const [moveTrailFx, setMoveTrailFx] = useState<MoveTrailFX | null>(null);
-  const [diceThrowFx, setDiceThrowFx] = useState<DiceThrowFX | null>(null);
+  const [attackBeam, setAttackBeam] = useState<ActiveBeam | null>(null);
+  const [movementTrail, setMovementTrail] = useState<MovementTrail | null>(null);
+  const [attackClash, setAttackClash] = useState<AttackClashVisual | null>(null);
+  const [highlightTiles, setHighlightTiles] = useState<number[]>([]);
+  const [shaking, setShaking] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
+  const [flipP2Tabletop, setFlipP2Tabletop] = useState(false);
+  const [inspectedPlayerIndex, setInspectedPlayerIndex] = useState<0 | 1 | null>(null);
+  const [mobileDrawerPlayer, setMobileDrawerPlayer] = useState<0 | 1 | null>(null);
   const [savedMatch, setSavedMatch] = useState<SavedMatchSnapshot | null>(null);
-  const [muted, setMuted] = useState<boolean>(false);
-  const [codexOpen, setCodexOpen] = useState<boolean>(false);
+  const [pwaPrompt, setPwaPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [updateWaiting, setUpdateWaiting] = useState(false);
+  const [toastNotice, setToastNotice] = useState<string | null>(null);
 
-  const timersRef = useRef<number[]>([]);
-  const clashIdRef = useRef<number>(1);
-  const trailIdRef = useRef<number>(1);
-  const throwIdRef = useRef<number>(1);
-  const matchRef = useRef<MatchState>(match);
-  matchRef.current = match;
-  const pendingAfterClashRef = useRef<(() => void) | null>(null);
-
-  const clearAllTimers = useCallback(() => {
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
-  }, []);
+  const schedulerRef = useRef<PausableScheduler>(new PausableScheduler());
+  const diceSkipActionRef = useRef<(() => void) | null>(null);
+  const beamIdRef = useRef(1);
+  const clashIdRef = useRef(1);
+  const throwIdRef = useRef(1);
+  const trailIdRef = useRef(1);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(() => {
-      timersRef.current = timersRef.current.filter((t) => t !== id);
-      fn();
-    }, ms);
-    timersRef.current.push(id);
-    return id;
+    return schedulerRef.current.schedule(fn, ms);
   }, []);
 
-  useEffect(() => {
-    return () => clearAllTimers();
-  }, [clearAllTimers]);
+  const clearTimers = useCallback(() => {
+    schedulerRef.current.clearAll();
+    diceSkipActionRef.current = null;
+  }, []);
 
-  // Persist user hero/mode preferences locally
+  // Unlock Web Audio on first user gesture
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ p1Hero, p2Hero, mode, diceModesEnabled })
-      );
-    } catch {
-      // ignore
+    const unlock = () => {
+      soundEngine.unlockAudio();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  // Pause scheduler whenever Pause Menu or Codex modal is open during gameplay
+  useEffect(() => {
+    if (screen === 'game' && (pauseMenuOpen || codexOpen)) {
+      schedulerRef.current.pause();
+    } else {
+      schedulerRef.current.resume();
     }
-  }, [p1Hero, p2Hero, mode, diceModesEnabled]);
+  }, [screen, pauseMenuOpen, codexOpen]);
 
-  // Sync game state to document.body.dataset.state
+  // Listen for PWA install prompt & deferred SW update
   useEffect(() => {
-    document.body.dataset.state = screen;
-  }, [screen]);
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setPwaPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleSwUpdate = () => {
+      setUpdateWaiting(true);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('hero-ascent-sw-update', handleSwUpdate);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('hero-ascent-sw-update', handleSwUpdate);
+    };
+  }, []);
 
-  // Load any saved in-progress match from IndexedDB on initial load
+  // Load any previously saved match from IndexedDB on initial mount
   useEffect(() => {
     let active = true;
-    loadMatchFromIndexedDB().then((snapshot) => {
+    loadMatchProgress().then((snapshot) => {
       if (active && snapshot) {
         setSavedMatch(snapshot);
       }
@@ -201,218 +156,239 @@ export default function App() {
     };
   }, []);
 
-  // Auto-save ongoing match progress to IndexedDB so page reloads never lose progress
+  // Auto-save ongoing match progress into IndexedDB whenever state updates
   useEffect(() => {
-    if ((screen === 'playing' || screen === 'paused') && match.phase !== 'victory') {
-      const snapshot: SavedMatchSnapshot = {
-        match,
-        diceValues,
-        rollCounts,
-        flipP2Tabletop,
+    if (screen !== 'game') return;
+
+    if (match.phase === 'victory') {
+      clearMatchProgress().then(() => setSavedMatch(null));
+      return;
+    }
+
+    const snapshotPayload = {
+      match,
+      p1Hero,
+      p2Hero,
+      gameMode,
+      diceModesEnabled,
+      flipP2Tabletop,
+    };
+
+    saveMatchProgress(snapshotPayload).then(() => {
+      setSavedMatch({
+        id: 'active_match',
         savedAt: Date.now(),
-      };
-      setSavedMatch(snapshot);
-      void saveMatchToIndexedDB(snapshot);
-    }
-  }, [diceValues, flipP2Tabletop, match, rollCounts, screen]);
+        ...snapshotPayload,
+      });
+    });
+  }, [screen, match, p1Hero, p2Hero, gameMode, diceModesEnabled, flipP2Tabletop]);
 
-  // Sync display positions whenever match finishes non-step position changes (warps, knockbacks, collapses)
   useEffect(() => {
-    if (match.phase !== 'animating') {
-      setDisplayPositions([match.players[0].position, match.players[1].position]);
-    }
-    if (match.phase === 'victory' && screen === 'playing') {
-      soundEngine.playVictory();
-      setSavedMatch(null);
-      void clearSavedMatchFromIndexedDB();
-      setScreen('gameover');
-    }
-  }, [match, screen]);
+    return () => clearTimers();
+  }, [clearTimers]);
 
-  const triggerImpactFlash = useCallback(
-    (slot: 0 | 1) => {
-      setImpactSlot(slot);
-      schedule(() => setImpactSlot(null), 520);
+  // Expose live state for automated browser checks
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>)[MATCH_STATE_WINDOW_KEY] = {
+      screen,
+      turnNumber: match.turnNumber,
+      activePlayerIndex: match.activePlayerIndex,
+      phase: match.phase,
+      diceModesEnabled: match.diceModesEnabled,
+      p1: {
+        hero: match.players[0].heroId,
+        tile: match.players[0].tile,
+        hp: match.players[0].hp,
+        xp: match.players[0].xp,
+        attackCooldown: match.players[0].attackCooldown,
+      },
+      p2: {
+        hero: match.players[1].heroId,
+        tile: match.players[1].tile,
+        hp: match.players[1].hp,
+        xp: match.players[1].xp,
+        attackCooldown: match.players[1].attackCooldown,
+      },
+    };
+  }, [screen, match]);
+
+  const showNotice = useCallback(
+    (msg: string) => {
+      setToastNotice(msg);
+      schedule(() => setToastNotice(null), 2400);
     },
     [schedule]
   );
 
-  const activeClashIdRef = useRef<number | null>(null);
+  const triggerShake = useCallback(() => {
+    setShaking(true);
+    schedule(() => setShaking(false), 380);
+  }, [schedule]);
 
-  const dismissClashOverlay = useCallback(() => {
-    activeClashIdRef.current = null;
-    setClashFx(null);
-    const nextStep = pendingAfterClashRef.current;
-    pendingAfterClashRef.current = null;
-    if (nextStep) {
-      nextStep();
-    }
-  }, []);
+  const triggerHit = useCallback(
+    (playerIndex: 0 | 1) => {
+      setHitPlayer(playerIndex);
+      schedule(() => setHitPlayer(null), 500);
+    },
+    [schedule]
+  );
 
-  const triggerClashAnimation = useCallback(
-    (fxData: Omit<AttackClashFX, 'id'>, onAfterClash?: () => void, durationMs = 1400) => {
-      const id = clashIdRef.current++;
-      activeClashIdRef.current = id;
-      pendingAfterClashRef.current = onAfterClash ?? null;
-      setClashFx({ ...fxData, id });
+  const triggerBeam = useCallback(
+    (fromTile: number, toTile: number, color: string, label: string) => {
+      const id = beamIdRef.current++;
+      setAttackBeam({ fromTile, toTile, color, label, id });
       schedule(() => {
-        if (activeClashIdRef.current === id) {
-          activeClashIdRef.current = null;
-          setClashFx(null);
-          const nextStep = pendingAfterClashRef.current;
-          pendingAfterClashRef.current = null;
-          if (nextStep) {
-            schedule(nextStep, 20);
-          }
-        }
-      }, durationMs);
+        setAttackBeam((prev) => (prev?.id === id ? null : prev));
+      }, 650);
     },
     [schedule]
   );
 
-  // Smooth tile-by-tile movement animation with visible Tile X -> Tile Y trail on the board
-  const animateBoardShift = useCallback(
+  const triggerMovementTrail = useCallback(
     (
-      slot: 0 | 1,
-      heroName: string,
       fromTile: number,
       toTile: number,
-      tone: MoveTrailFX['tone'],
-      onDone: () => void
+      heroName: string,
+      color: string,
+      tone: 'drop' | 'collapse' | 'boost'
     ) => {
-      if (fromTile === toTile) {
-        onDone();
+      if (fromTile === toTile) return;
+      const id = trailIdRef.current++;
+      setMovementTrail({ fromTile, toTile, heroName, color, tone, id });
+      schedule(() => {
+        setMovementTrail((prev) => (prev?.id === id ? null : prev));
+      }, 1500);
+    },
+    [schedule]
+  );
+
+  const animateStepSequence = useCallback(
+    (
+      playerIndex: 0 | 1,
+      steps: number[],
+      finalTiles: [number, number],
+      onComplete: () => void,
+      stepDelayMs = 180
+    ) => {
+      if (steps.length === 0) {
+        setDisplayTiles(finalTiles);
+        onComplete();
         return;
       }
 
-      const trailId = trailIdRef.current++;
-      setMoveTrailFx({
-        id: trailId,
-        slot,
-        fromTile,
-        toTile,
-        tone,
-        label: `${heroName}: Tile ${fromTile} → ${toTile}`,
-      });
-
-      const dist = Math.abs(toTile - fromTile);
-      const dir = toTile > fromTile ? 1 : -1;
-      const steps: number[] = [];
-      if (dist <= 8) {
-        for (let i = 1; i <= dist; i++) {
-          steps.push(fromTile + dir * i);
+      let effectiveSteps = steps;
+      if (steps.length > 10) {
+        const sampled: number[] = [];
+        const stride = Math.ceil(steps.length / 8);
+        for (let i = 0; i < steps.length - 1; i += stride) {
+          sampled.push(steps[i]);
         }
-      } else {
-        const hopCount = 8;
-        for (let i = 1; i <= hopCount; i++) {
-          const tile =
-            i === hopCount
-              ? toTile
-              : Math.round(fromTile + ((toTile - fromTile) * i) / hopCount);
-          if (steps[steps.length - 1] !== tile) {
-            steps.push(tile);
-          }
-        }
+        sampled.push(steps[steps.length - 1]);
+        effectiveSteps = sampled;
       }
 
-      const stepMs = dist <= 8 ? 220 : 145;
-      const startDelay = 160;
-
-      steps.forEach((tile, idx) => {
+      setHighlightTiles(effectiveSteps);
+      effectiveSteps.forEach((tile, idx) => {
         schedule(() => {
-          soundEngine.playStepHop(idx + 1);
-          setDisplayPositions((prev) =>
-            slot === 0 ? [tile, prev[1]] : [prev[0], tile]
+          setHoppingPlayer(playerIndex);
+          soundEngine.playStepHop(idx);
+          setDisplayTiles((prev) =>
+            playerIndex === 0 ? [tile, prev[1]] : [prev[0], tile]
           );
-        }, startDelay + idx * stepMs);
+          schedule(() => setHoppingPlayer(null), Math.min(220, stepDelayMs + 25));
+        }, idx * stepDelayMs);
       });
 
-      const landingMs = startDelay + steps.length * stepMs;
       schedule(() => {
-        if (tone !== 'boost') {
-          triggerImpactFlash(slot);
-        }
-      }, landingMs);
-
-      // Keep the Tile X -> Y trail visible briefly after landing so movement is unmistakable
-      schedule(() => {
-        setMoveTrailFx((curr) => (curr?.id === trailId ? null : curr));
-        onDone();
-      }, landingMs + 850);
+        setDisplayTiles(finalTiles);
+        setHighlightTiles([]);
+        onComplete();
+      }, effectiveSteps.length * stepDelayMs + 140);
     },
-    [schedule, triggerImpactFlash]
+    [schedule]
   );
 
   const startNewMatch = useCallback(
-    (
-      nextP1 = p1Hero,
-      nextP2 = p2Hero,
-      nextMode = mode,
-      nextDiceModes = diceModesEnabled
-    ) => {
-      clearAllTimers();
-      activeClashIdRef.current = null;
-      pendingAfterClashRef.current = null;
+    (hero1: HeroId, hero2: HeroId, mode: GameMode, extraDice = diceModesEnabled) => {
+      clearTimers();
       soundEngine.stopVoiceover();
-      const fresh = createInitialMatch(nextP1, nextP2, nextMode, nextDiceModes);
+      const fresh = createInitialMatch(hero1, hero2, mode, extraDice);
       setMatch(fresh);
-      setDisplayPositions([1, 1]);
-      setStance('standard');
+      setDisplayTiles([1, 1]);
       setSelectedAttack(null);
-      setHoveredAttack(null);
-      setInspectedSlot(null);
-      setMobileDrawer(null);
-      setClashFx(null);
-      setMoveTrailFx(null);
-      setDiceThrowFx(null);
-      setDiceRolling(false);
-      setCodexOpen(false);
-      setScreen('playing');
-      document.body.dataset.state = 'playing';
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
+      setIsAnimating(false);
+      setIsRollingDie(false);
+      setRollingPlayerIndex(null);
+      setActiveDiceThrow(null);
+      setPlayerDieValues([6, 6]);
+      setHighlightTiles([]);
+      setAttackBeam(null);
+      setMovementTrail(null);
+      setAttackClash(null);
+      setPauseMenuOpen(false);
+      setInspectedPlayerIndex(null);
+      setMobileDrawerPlayer(null);
+      setScreen('game');
+      soundEngine.playPowerUp();
     },
-    [clearAllTimers, diceModesEnabled, mode, p1Hero, p2Hero]
+    [clearTimers, diceModesEnabled]
   );
 
   const handleResumeSavedMatch = useCallback(() => {
     if (!savedMatch) return;
-    clearAllTimers();
-    activeClashIdRef.current = null;
-    pendingAfterClashRef.current = null;
+    clearTimers();
     soundEngine.stopVoiceover();
-
-    const restored = savedMatch.match;
-    setP1Hero(restored.players[0].heroId);
-    setP2Hero(restored.players[1].heroId);
-    setMode(restored.mode);
-    setDiceModesEnabled(restored.diceModesEnabled);
-    setMatch(restored);
-    setDisplayPositions([restored.players[0].position, restored.players[1].position]);
-    setDiceValues(savedMatch.diceValues);
-    setRollCounts(savedMatch.rollCounts);
+    setP1Hero(savedMatch.p1Hero);
+    setP2Hero(savedMatch.p2Hero);
+    setGameMode(savedMatch.gameMode);
+    setDiceModesEnabled(savedMatch.diceModesEnabled);
     setFlipP2Tabletop(savedMatch.flipP2Tabletop);
-    setStance('standard');
+    setMatch(savedMatch.match);
+    setDisplayTiles([
+      savedMatch.match.players[0].tile,
+      savedMatch.match.players[1].tile,
+    ]);
     setSelectedAttack(null);
-    setHoveredAttack(null);
-    setInspectedSlot(null);
-    setMobileDrawer(null);
-    setClashFx(null);
-    setMoveTrailFx(null);
-    setDiceThrowFx(null);
-    setDiceRolling(false);
-    setCodexOpen(false);
-    setScreen('playing');
-    document.body.dataset.state = 'playing';
-  }, [clearAllTimers, savedMatch]);
+    setIsAnimating(false);
+    setIsRollingDie(false);
+    setRollingPlayerIndex(null);
+    setActiveDiceThrow(null);
+    setHighlightTiles([]);
+    setAttackBeam(null);
+    setMovementTrail(null);
+    setAttackClash(null);
+    setPauseMenuOpen(false);
+    setInspectedPlayerIndex(null);
+    setMobileDrawerPlayer(null);
+    setScreen('game');
+    soundEngine.playPowerUp();
+  }, [savedMatch, clearTimers]);
 
   const handleDiscardSavedMatch = useCallback(() => {
-    setSavedMatch(null);
-    void clearSavedMatchFromIndexedDB();
+    clearMatchProgress().then(() => setSavedMatch(null));
   }, []);
 
-  const toggleMute = useCallback(() => {
+  const handleInstallPwa = useCallback(async () => {
+    if (!pwaPrompt) return;
+    try {
+      await pwaPrompt.prompt();
+      await pwaPrompt.userChoice;
+      setPwaPrompt(null);
+    } catch {
+      // ignore cancelled prompt
+    }
+  }, [pwaPrompt]);
+
+  const handleApplySwUpdate = useCallback(() => {
+    const reg = (window as unknown as { __HERO_ASCENT_SW_REG__?: ServiceWorkerRegistration })
+      .__HERO_ASCENT_SW_REG__;
+    if (reg?.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    window.location.reload();
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
       soundEngine.setMuted(next);
@@ -420,448 +396,418 @@ export default function App() {
     });
   }, []);
 
-  // Execute Dice Roll -> Pop-out 3D Die + XP Charge -> Step-by-Step 3D Figurine Hop -> Pass Turn
-  const handleRollDice = useCallback(
-    (forcedStance?: MoveStance) => {
-      if (screen !== 'playing' || match.phase !== 'pre_roll' || diceRolling) return;
-      const activeSlot = match.activeSlot;
-      const rivalSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
-      const activePlayer = match.players[activeSlot];
-      const rivalPlayer = match.players[rivalSlot];
-      const chosenStance = match.diceModesEnabled ? forcedStance ?? stance : 'standard';
-
-      const effectiveStance: MoveStance =
-        chosenStance === 'power_dash' && activePlayer.hp <= 15 ? 'standard' : chosenStance;
-
-      setSelectedAttack(null);
-      setHoveredAttack(null);
-
-      // If frozen/stunned, resolve thaw cleanly without hopping
-      if (activePlayer.frozenTurns > 0) {
-        soundEngine.playHazard();
-        setMatch((prev) => resolveDiceMove(prev, effectiveStance, 0, 0, 0, 0));
-        return;
-      }
-
-      const { dieFace, steps, hpCost } = rollDiceForStance(effectiveStance);
-      const startPos = activePlayer.position;
-      const endPos = Math.min(WIN_TILE, startPos + steps);
-      const xpGain = calculateRollXpGain(dieFace, startPos, rivalPlayer.position);
-
-      const throwId = throwIdRef.current++;
-      soundEngine.playHeroDiceRoll(activePlayer.heroId);
-      setDiceValues((prev) => (activeSlot === 0 ? [dieFace, prev[1]] : [prev[0], dieFace]));
-      setRollCounts((prev) =>
-        activeSlot === 0 ? [prev[0] + 1, prev[1]] : [prev[0], prev[1] + 1]
-      );
-      setDiceRolling(true);
-      setDiceThrowFx({
-        id: throwId,
-        slot: activeSlot,
-        heroId: activePlayer.heroId,
-        dieFace,
-        steps,
-        xpGain,
-        stance: effectiveStance,
-      });
-      setMatch((prev) => ({ ...prev, phase: 'animating' }));
-
-      // Synchronized superhero landing impact sound as the 3D die slams onto the board
-      schedule(() => {
-        soundEngine.playDiceBounce(activePlayer.heroId);
-      }, 490);
-
-      // Wait for pop-out 3D die throw, bounce, and standing readout, then hop tile-by-tile
-      const tumbleMs = 1120;
-      const stepMs = 205;
-
-      schedule(() => {
-        setDiceRolling(false);
-        setDiceThrowFx((current) => (current?.id === throwId ? null : current));
-        const totalHops = Math.max(1, endPos - startPos);
-        for (let i = 1; i <= totalHops; i++) {
-          const hopTile = Math.min(WIN_TILE, startPos + i);
-          schedule(() => {
-            soundEngine.playStepHop(i);
-            setDisplayPositions((prev) =>
-              activeSlot === 0 ? [hopTile, prev[1]] : [prev[0], hopTile]
-            );
-          }, (i - 1) * stepMs);
-        }
-
-        // After hops finish, resolve XP charge + tile effect / clash and animate any secondary push/warp
-        schedule(() => {
-          const latest = matchRef.current;
-          const next = resolveDiceMove(latest, effectiveStance, dieFace, steps, hpCost, xpGain);
-          const tone = next.banner?.tone;
-          const oppSlot: 0 | 1 = latest.activeSlot === 0 ? 1 : 0;
-          const oppBefore = latest.players[oppSlot].position;
-          const oppAfter = next.players[oppSlot].position;
-          const activeAfter = next.players[latest.activeSlot].position;
-          const finalPhase = next.phase;
-
-          setStance('standard');
-
-          if (tone === 'clash') {
-            soundEngine.playAttackHit();
-            soundEngine.announceClash(
-              HEROES[latest.players[latest.activeSlot].heroId].name,
-              latest.players[latest.activeSlot].heroId,
-              HEROES[latest.players[oppSlot].heroId].name
-            );
-            // Hold phase as 'animating' so rival stays at pre-knockback tile during clash overlay
-            setMatch({ ...next, phase: 'animating' });
-            triggerClashAnimation(
-              {
-                attackerSlot: latest.activeSlot,
-                defenderSlot: oppSlot,
-                attackerHeroId: latest.players[latest.activeSlot].heroId,
-                defenderHeroId: latest.players[oppSlot].heroId,
-                fromTile: endPos,
-                toTile: endPos,
-                powerName: 'Head-to-Head Hero Clash',
-                attackSticker: 'storm_surge',
-                outcome: 'clash',
-                headline: `${HEROES[latest.players[latest.activeSlot].heroId].name} Slams ${HEROES[latest.players[oppSlot].heroId].name}!`,
-                subline:
-                  next.banner?.detail ?? 'Dealt 10 HP bump damage and pushed rival back 2 tiles!',
-                boardCallout:
-                  oppBefore !== oppAfter
-                    ? `TILE ${oppBefore} → ${oppAfter}`
-                    : 'CLASH -10 HP!',
-                beamColor: '#F59E0B',
-              },
-              () => {
-                if (oppBefore !== oppAfter) {
-                  animateBoardShift(
-                    oppSlot,
-                    HEROES[latest.players[oppSlot].heroId].name,
-                    oppBefore,
-                    oppAfter,
-                    'knockback',
-                    () => setMatch((curr) => ({ ...curr, phase: finalPhase }))
-                  );
-                } else {
-                  triggerImpactFlash(oppSlot);
-                  setMatch((curr) => ({ ...curr, phase: finalPhase }));
-                }
-              }
-            );
-            return;
-          }
-
-          if (tone === 'self') soundEngine.playPowerUp();
-          else if (tone === 'hazard') soundEngine.playHazard();
-          else if (tone === 'collapse') soundEngine.playCollapse();
-
-          // If landing on a self-boost, hazard, or collapse moved the active hero further, animate Tile X -> Y!
-          if (activeAfter !== endPos) {
-            setMatch({ ...next, phase: 'animating' });
-            animateBoardShift(
-              latest.activeSlot,
-              HEROES[latest.players[latest.activeSlot].heroId].name,
-              endPos,
-              activeAfter,
-              tone === 'collapse'
-                ? 'collapse'
-                : activeAfter > endPos
-                ? 'boost'
-                : 'knockback',
-              () => setMatch((curr) => ({ ...curr, phase: finalPhase }))
-            );
-            return;
-          }
-
-          if (tone === 'collapse') {
-            triggerImpactFlash(latest.activeSlot);
-          }
-          setMatch(next);
-        }, totalHops * stepMs + 90);
-      }, tumbleMs);
-    },
-    [
-      animateBoardShift,
-      diceRolling,
-      match.activeSlot,
-      match.diceModesEnabled,
-      match.phase,
-      match.players,
-      schedule,
-      screen,
-      stance,
-      triggerClashAnimation,
-      triggerImpactFlash,
-    ]
-  );
-
-  // Confirm & launch Pre-Roll Attack:
-  // Step 1: Announce attack + comic clash overlay (board tokens stay at pre-attack positions!)
-  // Step 2: After overlay closes, visibly hop moved character tile-by-tile from Tile X -> Tile Y with trail!
-  const handleLaunchAttack = useCallback(
-    (selection: AttackSelection) => {
-      if (
-        match.phase !== 'pre_roll' ||
-        match.hasAttackedThisTurn ||
-        match.players[match.activeSlot].attackCooldownTurns > 0 ||
-        diceRolling ||
-        clashFx
-      ) {
-        return;
-      }
-
-      setSelectedAttack(null);
-      setHoveredAttack(null);
-
-      const prev = match;
-      const prePositions: [number, number] = [
-        prev.players[0].position,
-        prev.players[1].position,
-      ];
-      const next = initiateAttack(prev, selection);
-      const res = next.lastAttackOutcome;
-
-      if (!res || res.id === prev.lastAttackOutcome?.id) {
-        setMatch(next);
-        return;
-      }
-
-      const attackDef = ATTACK_POWERS[res.attackId];
-      const defenseDef = res.defenseUsedId ? DEFENSE_POWERS[res.defenseUsedId] : null;
-      const attacker = prev.players[res.attackerSlot];
-      const defender = prev.players[res.defenderSlot];
-      const finalPhase = next.phase;
-
-      // Determine which hero moved on the board (defender knockback/dodge/collapse, or attacker on reflect)
-      const movedSlot: 0 | 1 | null =
-        next.players[res.defenderSlot].position !== prePositions[res.defenderSlot]
-          ? res.defenderSlot
-          : next.players[res.attackerSlot].position !== prePositions[res.attackerSlot]
-          ? res.attackerSlot
-          : null;
-      const moveFrom = movedSlot !== null ? prePositions[movedSlot] : null;
-      const moveTo = movedSlot !== null ? next.players[movedSlot].position : null;
-
-      let clashKind: ClashOutcomeKind = 'hit';
-      let beamColor = ATTACK_BEAM_COLORS[res.attackId] ?? '#EF4444';
-
-      // Play this specific attack's unique superhero sound effect!
-      soundEngine.playAttackSound(res.attackId);
-
-      if (res.outcome === 'reflected') {
-        clashKind = 'reflected';
-        beamColor = '#818CF8';
-        schedule(() => soundEngine.playShieldBlock(), 180);
-      } else if (res.outcome === 'dodged') {
-        clashKind = 'dodged';
-        beamColor = '#34D399';
-        schedule(() => soundEngine.playShieldBlock(), 180);
-      } else if (res.outcome === 'blocked' || res.outcome === 'mitigated') {
-        clashKind = 'blocked';
-        beamColor = '#38BDF8';
-        schedule(() => soundEngine.playShieldBlock(), 180);
-      } else if (res.outcome === 'collapse') {
-        clashKind = 'collapse';
-        schedule(() => soundEngine.playCollapse(), 240);
-      } else {
-        clashKind = 'hit';
-      }
-
-      // Hold tokens at pre-attack positions while Step 1 (Attack Announcement) plays
-      setDisplayPositions(prePositions);
-      setMatch({ ...next, phase: 'animating' });
-
-      const runPostAnnouncementMove = () => {
-        if (movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo) {
-          const movedHeroName = HEROES[next.players[movedSlot].heroId].name;
-          const moveTone: MoveTrailFX['tone'] =
-            res.outcome === 'collapse'
-              ? 'collapse'
-              : moveTo > moveFrom
-              ? 'boost'
-              : 'knockback';
-          animateBoardShift(movedSlot, movedHeroName, moveFrom, moveTo, moveTone, () => {
-            setMatch((curr) => ({ ...curr, phase: finalPhase }));
-          });
-        } else {
-          if (res.outcome === 'reflected') {
-            triggerImpactFlash(res.attackerSlot);
-          } else if (res.outcome === 'hit' || res.outcome === 'collapse' || res.outcome === 'frozen') {
-            triggerImpactFlash(res.defenderSlot);
-          }
-          setMatch((curr) => ({ ...curr, phase: finalPhase }));
-        }
-      };
-
-      if (attackDef) {
-        soundEngine.announceAttack({
-          attackerName: HEROES[attacker.heroId].name,
-          attackerHeroId: attacker.heroId,
-          attackName: attackDef.name,
-          outcome: res.outcome,
-          defenseName: defenseDef?.name ?? null,
-        });
-
-        const moveSuffix =
-          movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo
-            ? ` · Tile ${moveFrom} → ${moveTo}`
-            : '';
-
-        triggerClashAnimation(
-          {
-            attackerSlot: res.attackerSlot,
-            defenderSlot: res.defenderSlot,
-            attackerHeroId: attacker.heroId,
-            defenderHeroId: defender.heroId,
-            fromTile: res.fromTile,
-            toTile: res.toTile,
-            powerName: defenseDef
-              ? `${attackDef.name} vs Auto ${defenseDef.name}`
-              : `${attackDef.name}${attackDef.xpCost > 0 ? ` (${attackDef.xpCost} XP)` : ''}`,
-            attackSticker: attackDef.sticker,
-            defenseSticker: defenseDef?.sticker,
-            outcome: clashKind,
-            headline: res.headline,
-            subline: `${res.subline}${moveSuffix}`,
-            boardCallout:
-              movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo
-                ? `TILE ${moveFrom} → ${moveTo}`
-                : res.boardCallout,
-            beamColor,
-          },
-          runPostAnnouncementMove,
-          1350
-        );
-      } else {
-        runPostAnnouncementMove();
-      }
-    },
-    [
-      animateBoardShift,
-      clashFx,
-      diceRolling,
-      match,
-      schedule,
-      triggerClashAnimation,
-      triggerImpactFlash,
-    ]
-  );
-
-  const handleUseSignature = useCallback(() => {
-    if (match.phase !== 'pre_roll' || diceRolling || clashFx) return;
-    const prev = match;
-    const activeSlot = prev.activeSlot;
-    const current = prev.players[activeSlot];
-    const hero = HEROES[current.heroId];
-    const fromTile = current.position;
-
-    soundEngine.playPowerUp();
-    soundEngine.announceSignature(hero.name, current.heroId, hero.signatureName);
-    setSelectedAttack(null);
-
-    const next = activateHeroSignature(prev);
-    const toTile = next.players[activeSlot].position;
-    const finalPhase = next.phase;
-
-    if (fromTile !== toTile) {
-      setDisplayPositions([prev.players[0].position, prev.players[1].position]);
-      setMatch({ ...next, phase: 'animating' });
-      // Brief pause so the signature name voiceover leads into the on-board tile-by-tile movement!
-      schedule(() => {
-        animateBoardShift(activeSlot, hero.name, fromTile, toTile, 'boost', () => {
-          setMatch((curr) => ({ ...curr, phase: finalPhase }));
-        });
-      }, 360);
-    } else {
-      setMatch(next);
-    }
-  }, [animateBoardShift, clashFx, diceRolling, match, schedule]);
-
-  const handleInventorySwap = useCallback((replaceIdx: number | null) => {
-    setMatch((prev) => resolveInventorySwap(prev, replaceIdx));
+  const handleSelectDiceMode = useCallback((mode: DiceMode) => {
+    setMatch((prev) => setDiceMode(prev, mode));
   }, []);
 
-  // Automated Tactical AI Turn Runner (1P vs AI mode: attacks pre-roll, then rolls dice!)
-  useEffect(() => {
-    if (screen !== 'playing' || codexOpen || inspectedSlot !== null || clashFx) return;
+  const handleRollDice = useCallback(() => {
+    if (isAnimating || match.phase !== 'idle') return;
 
-    const active = match.players[match.activeSlot];
-    if (!active.isAi) return;
+    const actorIdx = match.activePlayerIndex;
+    const actor = match.players[actorIdx];
+    const oppIdx: 0 | 1 = actorIdx === 0 ? 1 : 0;
+    const opp = match.players[oppIdx];
 
-    if (match.phase === 'pre_roll' && !diceRolling) {
-      const id = schedule(() => {
-        // AI considers firing an unlocked Hero XP Attack or Bonus card BEFORE rolling!
-        const aiAtk = chooseAiAttackSelection(match);
-        if (aiAtk !== null) {
-          handleLaunchAttack(aiAtk);
-          return;
-        }
-        // AI considers Hero Signature when mid/late game
-        if (!active.signatureUsed && active.position >= 30 && active.frozenTurns === 0) {
-          handleUseSignature();
-          return;
-        }
-        const aiStance = chooseAiStance(match);
-        handleRollDice(aiStance);
-      }, 650);
-      return () => window.clearTimeout(id);
+    setSelectedAttack(null);
+    setMobileDrawerPlayer(null);
+
+    if (actor.skipTurns > 0) {
+      setIsAnimating(true);
+      const { nextState } = resolveDiceMove(match);
+      soundEngine.playHazard();
+      setMatch(nextState);
+      schedule(() => setIsAnimating(false), 600);
+      return;
     }
+
+    const diceMode: DiceMode = match.diceModesEnabled ? match.selectedDiceMode : 'standard';
+    const result = resolveDiceMove(match);
+    const { nextState, movePath, clashTriggered, rawRoll } = result;
+    const effective = nextState.lastRoll?.effective ?? rawRoll;
+
+    setIsAnimating(true);
+    setIsRollingDie(true);
+    setRollingPlayerIndex(actorIdx);
+    soundEngine.playHeroDiceRoll(actor.heroId);
+
+    const throwId = throwIdRef.current++;
+    setActiveDiceThrow({
+      id: throwId,
+      playerIndex: actorIdx,
+      heroId: actor.heroId,
+      value: rawRoll,
+      effective,
+      mode: diceMode,
+      settled: false,
+    });
+
+    const settleAndMove = () => {
+      diceSkipActionRef.current = null;
+      setIsRollingDie(false);
+      setRollingPlayerIndex(null);
+      setPlayerDieValues((prev) =>
+        actorIdx === 0 ? [rawRoll, prev[1]] : [prev[0], rawRoll]
+      );
+      setActiveDiceThrow((prev) =>
+        prev?.id === throwId ? { ...prev, settled: true } : prev
+      );
+      soundEngine.playDiceBounce(actor.heroId);
+
+      schedule(() => {
+        setActiveDiceThrow((prev) => (prev?.id === throwId ? null : prev));
+
+        const finalTiles: [number, number] = [
+          nextState.players[0].tile,
+          nextState.players[1].tile,
+        ];
+
+        animateStepSequence(
+          actorIdx,
+          movePath,
+          finalTiles,
+          () => {
+            setMatch(nextState);
+
+            if (clashTriggered) {
+              soundEngine.playAttackHit();
+              soundEngine.announceClash(actor.name, actor.heroId, opp.name);
+              triggerShake();
+              triggerHit(oppIdx);
+              const clashId = clashIdRef.current++;
+              setAttackClash({
+                id: clashId,
+                attackerHeroId: actor.heroId,
+                defenderHeroId: opp.heroId,
+                attackName: 'Hero Clash',
+                attackIcon: '💥',
+                outcome: 'clash',
+                headline: 'HERO CLASH!',
+                detail: `${actor.name} collided with ${opp.name} and knocked them back to Tile ${nextState.players[oppIdx].tile}!`,
+                damageDealt: 10,
+                knockbackApplied: Math.max(0, opp.tile - nextState.players[oppIdx].tile),
+                defenderStartTile: opp.tile,
+                defenderEndTile: nextState.players[oppIdx].tile,
+              });
+              schedule(() => {
+                setAttackClash((prev) => (prev?.id === clashId ? null : prev));
+              }, 1150);
+            }
+
+            const tone = nextState.lastEventBanner?.tone;
+            if (tone === 'victory') {
+              soundEngine.playVictory();
+            } else if (tone === 'boost') {
+              soundEngine.playPowerUp();
+              if (nextState.players[actorIdx].tile - actor.tile >= 8) {
+                triggerMovementTrail(
+                  actor.tile,
+                  nextState.players[actorIdx].tile,
+                  actor.name,
+                  '#34d399',
+                  'boost'
+                );
+              }
+            } else if (tone === 'collapse') {
+              soundEngine.playCollapse();
+              triggerShake();
+              triggerHit(actorIdx);
+              triggerMovementTrail(
+                actor.tile,
+                nextState.players[actorIdx].tile,
+                actor.name,
+                '#ef4444',
+                'collapse'
+              );
+            } else if (tone === 'hazard') {
+              soundEngine.playHazard();
+              triggerShake();
+              triggerHit(actorIdx);
+            }
+
+            setIsAnimating(false);
+          },
+          200
+        );
+      }, 850);
+    };
+
+    const settleTaskId = schedule(settleAndMove, 1050);
+    diceSkipActionRef.current = () => {
+      schedulerRef.current.cancel(settleTaskId);
+      settleAndMove();
+    };
   }, [
-    clashFx,
-    codexOpen,
-    diceRolling,
-    handleLaunchAttack,
-    handleRollDice,
-    handleUseSignature,
-    inspectedSlot,
+    isAnimating,
     match,
     schedule,
-    screen,
+    animateStepSequence,
+    triggerShake,
+    triggerHit,
+    triggerMovementTrail,
   ]);
 
-  // Keyboard shortcuts
+  const handleLaunchAttack = useCallback(
+    (selection: AttackSelection) => {
+      if (isAnimating || match.phase !== 'idle') return;
+
+      const attackerIdx = match.activePlayerIndex;
+      const defenderIdx: 0 | 1 = attackerIdx === 0 ? 1 : 0;
+      const attacker = match.players[attackerIdx];
+      const defender = match.players[defenderIdx];
+
+      if (attacker.skipTurns > 0) {
+        showNotice('❄️ Stunned! Skip your roll before attacking.');
+        return;
+      }
+      if (attacker.attackCooldown > 0) {
+        showNotice(
+          `⏳ Cooldown active — wait ${attacker.attackCooldown} more turn${
+            attacker.attackCooldown > 1 ? 's' : ''
+          } to attack!`
+        );
+        return;
+      }
+
+      const nextState = initiateAttack(match, selection);
+      if (nextState === match || !nextState.lastAttackOutcome) {
+        showNotice('Not enough Power XP for that attack yet.');
+        return;
+      }
+
+      const outcome = nextState.lastAttackOutcome;
+      const atkDef = ATTACK_POWERS[outcome.attackId];
+      const attackerHero = HEROES[attacker.heroId];
+
+      setIsAnimating(true);
+      setSelectedAttack(null);
+      setMobileDrawerPlayer(null);
+
+      // Step 1: Announce ONLY the attack name + unique attack sound + Clash Overlay
+      soundEngine.playAttackSound(outcome.attackId);
+      soundEngine.announceAttack({
+        attackerName: attacker.name,
+        attackerHeroId: attacker.heroId,
+        attackName: atkDef?.name ?? outcome.headline,
+        outcome: outcome.outcome,
+      });
+
+      triggerBeam(
+        attacker.tile,
+        outcome.defenderStartTile,
+        attackerHero.accentHex,
+        atkDef?.name ?? 'Attack'
+      );
+
+      const clashId = clashIdRef.current++;
+      setAttackClash({
+        id: clashId,
+        attackerHeroId: attacker.heroId,
+        defenderHeroId: defender.heroId,
+        attackName: atkDef?.name ?? 'Hero Attack',
+        attackIcon: atkDef?.icon ?? '⚡',
+        outcome: outcome.outcome,
+        headline: outcome.headline,
+        detail: outcome.detail,
+        damageDealt: outcome.damageDealt,
+        knockbackApplied: outcome.knockbackApplied,
+        defenderStartTile: outcome.defenderStartTile,
+        defenderEndTile: outcome.defenderEndTile,
+      });
+
+      // Step 2: AFTER announcement clears, animate defender visibly moving Tile X -> Tile Y
+      schedule(() => {
+        setAttackClash((prev) => (prev?.id === clashId ? null : prev));
+
+        const startTile = outcome.defenderStartTile;
+        const endTile = outcome.defenderEndTile;
+        const finalTiles: [number, number] = [
+          nextState.players[0].tile,
+          nextState.players[1].tile,
+        ];
+
+        triggerHit(defenderIdx);
+        triggerShake();
+        if (outcome.outcome === 'collapse') {
+          soundEngine.playCollapse();
+        }
+
+        if (startTile !== endTile) {
+          const dropSteps: number[] = [];
+          if (endTile < startTile) {
+            for (let t = startTile - 1; t >= endTile; t--) {
+              dropSteps.push(t);
+            }
+          } else {
+            for (let t = startTile + 1; t <= endTile; t++) {
+              dropSteps.push(t);
+            }
+          }
+
+          triggerMovementTrail(
+            startTile,
+            endTile,
+            defender.name,
+            outcome.outcome === 'collapse' ? '#ef4444' : '#f59e0b',
+            outcome.outcome === 'collapse' ? 'collapse' : 'drop'
+          );
+
+          animateStepSequence(
+            defenderIdx,
+            dropSteps,
+            finalTiles,
+            () => {
+              setMatch(nextState);
+              setIsAnimating(false);
+            },
+            150
+          );
+        } else {
+          setDisplayTiles(finalTiles);
+          setMatch(nextState);
+          setIsAnimating(false);
+        }
+      }, 1300);
+    },
+    [
+      isAnimating,
+      match,
+      showNotice,
+      triggerBeam,
+      schedule,
+      triggerHit,
+      triggerShake,
+      triggerMovementTrail,
+      animateStepSequence,
+    ]
+  );
+
+  const handleActivateSignature = useCallback(() => {
+    if (isAnimating || match.phase !== 'idle') return;
+    const actorIdx = match.activePlayerIndex;
+    const actor = match.players[actorIdx];
+    const oppIdx: 0 | 1 = actorIdx === 0 ? 1 : 0;
+    const hero = HEROES[actor.heroId];
+
+    if (actor.signatureUsed || actor.skipTurns > 0) return;
+
+    const { nextState, movePath } = activateHeroSignature(match);
+    if (nextState === match) return;
+
+    setIsAnimating(true);
+    setSelectedAttack(null);
+    setMobileDrawerPlayer(null);
+    soundEngine.playPowerUp();
+    soundEngine.announceSignature(actor.name, actor.heroId, hero.signatureName);
+
+    const finalTiles: [number, number] = [
+      nextState.players[0].tile,
+      nextState.players[1].tile,
+    ];
+
+    if (actor.heroId === 'batman') {
+      const prevOppTile = match.players[oppIdx].tile;
+      const newOppTile = nextState.players[oppIdx].tile;
+      triggerBeam(actor.tile, prevOppTile, hero.accentHex, hero.signatureName);
+      triggerHit(oppIdx);
+      triggerShake();
+      const dropSteps: number[] = [];
+      for (let t = prevOppTile - 1; t >= newOppTile; t--) dropSteps.push(t);
+      if (prevOppTile !== newOppTile) {
+        triggerMovementTrail(
+          prevOppTile,
+          newOppTile,
+          match.players[oppIdx].name,
+          '#f59e0b',
+          'drop'
+        );
+      }
+      animateStepSequence(
+        oppIdx,
+        dropSteps,
+        finalTiles,
+        () => {
+          setMatch(nextState);
+          setIsAnimating(false);
+        },
+        140
+      );
+      return;
+    }
+
+    if (movePath.length > 0) {
+      triggerMovementTrail(
+        actor.tile,
+        nextState.players[actorIdx].tile,
+        actor.name,
+        '#34d399',
+        'boost'
+      );
+    }
+
+    animateStepSequence(
+      actorIdx,
+      movePath,
+      finalTiles,
+      () => {
+        setMatch(nextState);
+        if (nextState.phase === 'victory') {
+          soundEngine.playVictory();
+        }
+        setIsAnimating(false);
+      },
+      140
+    );
+  }, [
+    isAnimating,
+    match,
+    triggerBeam,
+    triggerHit,
+    triggerShake,
+    triggerMovementTrail,
+    animateStepSequence,
+  ]);
+
+  // Keyboard shortcuts matching khvr1993.github.io/heros-ladder
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      if (screen === 'title') {
-        if ((e.key === 'Enter' || e.key === ' ') && !codexOpen) {
-          e.preventDefault();
-          startNewMatch();
-        }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 'm') {
+        handleToggleMute();
         return;
       }
-
-      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
-        if (mobileDrawer !== null) {
-          setMobileDrawer(null);
-        } else if (inspectedSlot !== null) {
-          setInspectedSlot(null);
-        } else if (codexOpen) {
+      if (key === 'h') {
+        setCodexOpen((prev) => !prev);
+        return;
+      }
+      if (key === 'escape') {
+        if (codexOpen) {
           setCodexOpen(false);
-        } else if (screen === 'playing') {
-          setScreen('paused');
-        } else if (screen === 'paused') {
-          setScreen('playing');
+        } else if (inspectedPlayerIndex !== null) {
+          setInspectedPlayerIndex(null);
+        } else if (mobileDrawerPlayer !== null) {
+          setMobileDrawerPlayer(null);
+        } else if (screen === 'game') {
+          setPauseMenuOpen((prev) => !prev);
         }
         return;
       }
-
-      if (e.key.toLowerCase() === 'm') {
-        toggleMute();
+      if (screen === 'title' && !codexOpen && (e.key === 'Enter' || e.key === ' ')) {
+        if (!(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          startNewMatch(p1Hero, p2Hero, gameMode, diceModesEnabled);
+        }
         return;
       }
-
-      if (e.key.toLowerCase() === 'h' && screen === 'playing') {
-        setCodexOpen((v) => !v);
-        return;
-      }
-
       if (
-        e.key.toLowerCase() === 'r' &&
-        screen === 'playing' &&
+        screen === 'game' &&
+        !pauseMenuOpen &&
         !codexOpen &&
-        inspectedSlot === null &&
-        match.phase === 'pre_roll' &&
-        !match.players[match.activeSlot].isAi
+        key === 'r' &&
+        !isAnimating &&
+        match.phase === 'idle' &&
+        !match.players[match.activePlayerIndex].isAI
       ) {
         e.preventDefault();
         handleRollDice();
@@ -871,33 +817,75 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    codexOpen,
-    handleRollDice,
-    inspectedSlot,
-    match.activeSlot,
-    match.phase,
-    match.players,
-    mobileDrawer,
     screen,
+    codexOpen,
+    pauseMenuOpen,
+    inspectedPlayerIndex,
+    mobileDrawerPlayer,
+    p1Hero,
+    p2Hero,
+    gameMode,
+    diceModesEnabled,
+    isAnimating,
+    match,
     startNewMatch,
-    toggleMute,
+    handleToggleMute,
+    handleRollDice,
   ]);
 
-  // Compute active pre-roll attack preview for hover or selected move
-  const activePlayer = match.players[match.activeSlot];
-  const previewSelection = selectedAttack ?? hoveredAttack;
+  // Tactical AI Turn Driver
+  useEffect(() => {
+    if (screen !== 'game') return;
+    if (isAnimating || pauseMenuOpen || codexOpen) return;
+    if (match.phase !== 'idle') return;
+
+    const active = match.players[match.activePlayerIndex];
+    if (!active.isAI) return;
+
+    const taskId = schedule(() => {
+      if (active.skipTurns > 0) {
+        handleRollDice();
+        return;
+      }
+
+      if (shouldAiUseSignature(match)) {
+        handleActivateSignature();
+        return;
+      }
+
+      const aiAttack = chooseAiAttackSelection(match);
+      if (aiAttack) {
+        handleLaunchAttack(aiAttack);
+        return;
+      }
+
+      const desiredDice = chooseAiDiceMode(match);
+      if (desiredDice !== match.selectedDiceMode) {
+        setMatch((prev) => setDiceMode(prev, desiredDice));
+        schedule(() => handleRollDice(), 240);
+      } else {
+        handleRollDice();
+      }
+    }, 680);
+
+    return () => schedulerRef.current.cancel(taskId);
+  }, [
+    screen,
+    isAnimating,
+    pauseMenuOpen,
+    codexOpen,
+    match,
+    schedule,
+    handleRollDice,
+    handleActivateSignature,
+    handleLaunchAttack,
+  ]);
+
+  // Attack preview memo
   const attackPreview = useMemo(() => {
-    if (
-      !previewSelection ||
-      activePlayer.isAi ||
-      match.hasAttackedThisTurn ||
-      activePlayer.attackCooldownTurns > 0 ||
-      match.phase !== 'pre_roll'
-    ) {
-      return null;
-    }
-    return previewAttackOutcome(match, match.activeSlot, previewSelection);
-  }, [activePlayer.attackCooldownTurns, activePlayer.isAi, match, previewSelection]);
+    if (!selectedAttack || match.phase !== 'idle') return null;
+    return previewAttackOutcome(match, selectedAttack);
+  }, [match, selectedAttack]);
 
   if (screen === 'title') {
     return (
@@ -905,383 +893,410 @@ export default function App() {
         <TitleScreen
           p1Hero={p1Hero}
           p2Hero={p2Hero}
-          mode={mode}
+          mode={gameMode}
           diceModesEnabled={diceModesEnabled}
-          savedMatch={savedMatch}
           onSelectP1={setP1Hero}
           onSelectP2={setP2Hero}
-          onSelectMode={setMode}
-          onToggleDiceModes={setDiceModesEnabled}
-          onResumeSavedMatch={handleResumeSavedMatch}
-          onDiscardSavedMatch={handleDiscardSavedMatch}
-          onStart={() => startNewMatch()}
+          onSelectMode={setGameMode}
+          onToggleDiceModes={() => setDiceModesEnabled((prev) => !prev)}
+          onStartMatch={() => startNewMatch(p1Hero, p2Hero, gameMode, diceModesEnabled)}
           onOpenCodex={() => setCodexOpen(true)}
+          savedMatch={savedMatch}
+          onResumeMatch={handleResumeSavedMatch}
+          onDiscardSavedMatch={handleDiscardSavedMatch}
+          canInstallPwa={Boolean(pwaPrompt)}
+          onInstallPwa={handleInstallPwa}
         />
-        {codexOpen && <CodexModal onClose={() => setCodexOpen(false)} />}
-        <OfflineIndicator />
+        <CodexModal open={codexOpen} onClose={() => setCodexOpen(false)} />
       </>
     );
   }
 
-  const bannerToneClass: Record<string, string> = {
-    attack: 'border-red-500/40 bg-red-950/35 text-red-100',
-    defense: 'border-sky-400/40 bg-sky-950/35 text-sky-100',
-    self: 'border-emerald-400/40 bg-emerald-950/35 text-emerald-100',
-    hazard: 'border-fuchsia-500/40 bg-fuchsia-950/35 text-fuchsia-100',
-    collapse: 'border-red-500/70 bg-red-950/60 text-red-100',
-    clash: 'border-amber-400/50 bg-amber-950/40 text-amber-100',
-    info: 'border-white/10 bg-[#121926] text-slate-100',
-  };
+  const activePlayer = match.players[match.activePlayerIndex];
+  const activeHero = HEROES[activePlayer.heroId];
+  const isP1Turn = match.activePlayerIndex === 0;
+  const banner = match.lastEventBanner;
+
+  const bannerStyle =
+    banner?.tone === 'boost'
+      ? 'border-emerald-400/35 bg-emerald-950/45 text-emerald-100'
+      : banner?.tone === 'attack'
+      ? 'border-rose-400/35 bg-rose-950/45 text-rose-100'
+      : banner?.tone === 'hazard'
+      ? 'border-fuchsia-400/35 bg-fuchsia-950/45 text-fuchsia-100'
+      : banner?.tone === 'collapse'
+      ? 'border-red-400/50 bg-red-950/60 text-red-100'
+      : banner?.tone === 'victory'
+      ? 'border-amber-400/50 bg-amber-950/50 text-amber-100'
+      : 'border-white/10 bg-[#121926] text-slate-100';
 
   return (
-    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-4 sm:py-2.5 lg:px-5 lg:py-3 touch-manipulation">
-      {/* Compact Game Arena Top HUD Strip */}
-      <div className="mx-auto mb-1.5 lg:mb-2 flex w-full max-w-[1400px] shrink-0 items-center justify-between gap-2 lg:gap-4">
-        <div className="flex shrink-0 items-baseline gap-2 lg:gap-3">
+    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-4 sm:py-2.5 xl:px-5 xl:py-3 touch-manipulation safe-top safe-bottom">
+      {/* Slim Editorial Top Bar matching khvr1993.github.io/heros-ladder */}
+      <div className="mx-auto mb-1.5 xl:mb-2 flex w-full max-w-[1400px] shrink-0 items-center justify-between gap-2 xl:gap-4">
+        <div className="flex shrink-0 items-baseline gap-2 xl:gap-3">
           <span className="font-display text-lg sm:text-2xl font-extrabold tracking-wider text-white whitespace-nowrap">
             HERO ASCENT
           </span>
           <span className="text-[11px] sm:text-xs text-slate-400 whitespace-nowrap">
             <span className="sm:hidden font-mono-num">
               T{match.turnNumber} ·{' '}
-              <strong className={match.activeSlot === 1 ? 'text-sky-300' : 'text-amber-300'}>
-                {HEROES[activePlayer.heroId].name}
+              <strong className={isP1Turn ? 'text-amber-300' : 'text-sky-300'}>
+                {activeHero.name.split(' ')[0]}
               </strong>
             </span>
             <span className="hidden sm:inline">
-              Turn <strong className="font-mono-num text-slate-100">{match.turnNumber}</strong>
-              {' · '}
-              <strong className={match.activeSlot === 1 ? 'text-sky-300' : 'text-amber-300'}>
-                {activePlayer.name}
+              Turn <strong className="font-mono-num text-slate-100">{match.turnNumber}</strong> ·{' '}
+              <strong className={isP1Turn ? 'text-amber-300' : 'text-sky-300'}>
+                {activePlayer.isAI ? 'AI' : `P${match.activePlayerIndex + 1}`} · {activeHero.name}
               </strong>
             </span>
           </span>
         </div>
 
-        {/* Desktop Live Action Event Banner */}
-        {match.banner && (
+        {/* Center Event Banner (md+) */}
+        {banner && (
           <div
             data-testid="event-banner"
-            className={`hidden md:flex min-w-0 max-w-xl flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${
-              bannerToneClass[match.banner.tone]
-            }`}
+            className={`hidden md:flex min-w-0 max-w-xl flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${bannerStyle}`}
           >
-            {match.banner.sticker && (
-              <PowerSticker id={match.banner.sticker} className="h-5 w-5 shrink-0" />
-            )}
-            <span className="shrink-0 font-semibold">{match.banner.title}</span>
+            <span className="shrink-0 font-semibold">{banner.title}</span>
             <span aria-hidden="true" className="opacity-50">
               ·
             </span>
-            <span className="min-w-0 truncate opacity-85">{match.banner.detail}</span>
+            <span className="min-w-0 truncate opacity-85">{banner.detail}</span>
           </div>
         )}
 
-        {/* Compact Utility Controls (Streamlined on mobile; Codex & Restart live in Pause menu) */}
+        {/* Right Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <PWAInstallButton variant="toolbar" />
-          {mode === '2p' && (
+          {updateWaiting && (
             <button
               type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setFlipP2Tabletop((v) => !v);
-              }}
-              aria-label={
-                flipP2Tabletop
-                  ? 'Disable tabletop face-to-face flip for Player 2'
-                  : 'Flip Player 2 panel 180 degrees for face-to-face tablet play'
-              }
+              onClick={handleApplySwUpdate}
+              className="flex h-8 sm:h-9 items-center gap-1 rounded-lg bg-emerald-400 px-2.5 text-xs font-extrabold text-slate-950 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Update
+            </button>
+          )}
+
+          {gameMode === 'pvp' && (
+            <button
+              type="button"
+              onClick={() => setFlipP2Tabletop((prev) => !prev)}
+              aria-label="Flip Player 2 panel 180 degrees for face-to-face tablet play"
               aria-pressed={flipP2Tabletop}
               title="Tabletop 180° Flip for Player 2"
-              className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2 sm:px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`hidden xl:flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 flipP2Tabletop
-                  ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                  ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
                   : 'border-white/12 bg-[#121926] text-slate-300 hover:border-amber-400/50 hover:text-white'
               }`}
             >
               <FlipVertical2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Flip P2</span>
+              <span>Flip P2</span>
             </button>
           )}
+
           <button
             type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setCodexOpen(true);
-            }}
-            aria-label="Open Power Codex and Rules (H)"
-            title="Power Codex [H]"
-            className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
-          >
-            <BookOpen className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              toggleMute();
-            }}
-            aria-label={muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
-            title={muted ? 'Unmute [M]' : 'Mute [M]'}
+            onClick={handleToggleMute}
+            data-testid="mute-btn"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
             className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+
           <button
             type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setScreen('paused');
-            }}
-            aria-label="Pause Match (P)"
-            title="Pause [P]"
+            onClick={() => setCodexOpen(true)}
+            title="Power Codex & Rules (H)"
+            className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-[#121926] px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+          >
+            <BookOpen className="h-4 w-4 text-amber-400" />
+            <span className="hidden sm:inline">Codex</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPauseMenuOpen(true)}
+            data-testid="menu-btn"
+            aria-label="Open pause menu"
+            title="Pause Menu (Esc)"
             className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             <Pause className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              startNewMatch();
-            }}
-            aria-label="Restart Match"
-            title="Restart Match"
-            className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
         </div>
       </div>
 
-      {/* Ultra-Slim 1-Line Mobile Event Strip */}
-      {match.banner && (
+      {/* Compact Mobile Event Strip (< md) */}
+      {banner && (
         <div
-          className={`mb-1.5 flex shrink-0 md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] leading-tight ${
-            bannerToneClass[match.banner.tone]
-          }`}
+          className={`mb-1.5 flex shrink-0 md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] leading-tight ${bannerStyle}`}
         >
-          {match.banner.sticker && (
-            <PowerSticker id={match.banner.sticker} className="h-4 w-4 shrink-0" />
-          )}
-          <span className="shrink-0 font-bold">{match.banner.title}</span>
-          <span aria-hidden="true" className="opacity-45">
+          <span className="shrink-0 font-semibold">{banner.title}</span>
+          <span aria-hidden="true" className="opacity-50">
             ·
           </span>
-          <span className="min-w-0 flex-1 truncate opacity-85">{match.banner.detail}</span>
+          <span className="min-w-0 truncate opacity-85">{banner.detail}</span>
         </div>
       )}
 
-      {/* Zero-Scroll Tabletop Arena (Mobile, Portrait Tablet, Landscape Tablet & Desktop):
-          Desktop / Landscape Tablet (lg): P1 Dock (Left, Dice Bottom-Left) | Center 10x10 Board | P2 Dock (Right, Dice Top-Right)
-          Mobile / Portrait Tablet (<lg): P2 Compact Bar (Top, Die Top-Right) -> Auto-Fit 10x10 Board -> P1 Compact Bar (Bottom, Die Bottom-Left) */}
-      <div className="mx-auto flex w-full max-w-[1420px] min-h-0 flex-1 flex-col justify-between gap-1.5 lg:grid lg:grid-cols-[248px_minmax(0,1fr)_248px] xl:grid-cols-[295px_minmax(0,1fr)_295px] lg:items-start lg:gap-3 xl:gap-3.5">
-        {/* Player 1 Dock */}
-        <div className="order-3 shrink-0 lg:order-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
-          <PlayerDock
-            player={match.players[0]}
-            match={match}
-            diceValue={diceValues[0]}
-            diceRolling={diceRolling}
-            rollCount={rollCounts[0]}
-            stance={stance}
-            selectedAttack={match.activeSlot === 0 ? selectedAttack : null}
-            onSelectStance={setStance}
-            onTapDice={() => handleRollDice()}
-            onSelectAttack={setSelectedAttack}
-            onHoverAttack={setHoveredAttack}
-            onUseSignature={handleUseSignature}
-            onInspectHero={setInspectedSlot}
-            onOpenMobileDrawer={(slot, tab) => setMobileDrawer({ slot, tab })}
-          />
-        </div>
-
-        {/* Center: Auto-Fit 10x10 Hero Board + Pre-Roll Tactical Attack Confirm Bar */}
-        <div className="order-2 flex min-h-0 flex-1 flex-col items-center justify-center gap-2 lg:h-full lg:justify-start lg:gap-2.5">
-          <HeroBoard
-            match={match}
-            displayPositions={displayPositions}
-            attackPreview={attackPreview}
-            impactSlot={impactSlot}
-            clashFx={clashFx}
-            moveTrailFx={moveTrailFx}
-          />
-
-          {/* Pre-Roll Tactical Attack Preview & Confirm Bar (desktop / non-drawer flow) */}
-          {attackPreview && selectedAttack && !mobileDrawer && (
-            <div
-              data-testid="attack-confirm-bar"
-              className="mx-auto flex w-full max-w-[650px] flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/60 bg-[#171622] px-4 py-3 shadow-lg"
-            >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <PowerSticker id={attackPreview.attack.sticker} className="h-10 w-10 shrink-0" />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-bold text-white">{attackPreview.attack.name}</span>
-                    <span className="font-mono-num font-bold text-amber-300">
-                      {attackPreview.xpCost > 0 ? `-${attackPreview.xpCost} XP` : 'FREE CARD'}
-                    </span>
-                    <span className="font-mono-num font-bold text-red-300">
-                      -{attackPreview.effectiveDamage} HP
-                    </span>
-                    {attackPreview.attack.knockback > 0 && (
-                      <span className="font-mono-num text-slate-300">
-                        Tile {attackPreview.currentTargetPos} → {attackPreview.projectedTargetPos}
-                      </span>
-                    )}
-                    {attackPreview.attack.freezeTurns > 0 && (
-                      <span className="font-semibold text-cyan-300">Skip 1 Turn</span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-xs">
-                    {attackPreview.landingWarning ? (
-                      <span className="font-semibold text-amber-300">
-                        {attackPreview.landingWarning}
-                      </span>
-                    ) : attackPreview.landingAdvantage ? (
-                      <span className="font-semibold text-emerald-300">
-                        {attackPreview.landingAdvantage}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">
-                        Clean pre-roll strike on Tile {attackPreview.projectedTargetPos}
-                        {attackPreview.defenderDefenseCount > 0
-                          ? ` · Rival has ${attackPreview.defenderDefenseCount} auto-defense${
-                              attackPreview.defenderDefenseCount > 1 ? 's' : ''
-                            }`
-                          : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleLaunchAttack(selectedAttack)}
-                  className="rounded-lg bg-red-500 px-4 py-2 text-xs font-extrabold text-white transition-colors hover:bg-red-400 whitespace-nowrap cursor-pointer"
-                >
-                  Launch Attack
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedAttack(null)}
-                  className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white whitespace-nowrap cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Player 2 / CPU Dock */}
-        <div className="order-1 shrink-0 lg:order-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+      {/* Main Responsive Arena Grid */}
+      <div className="mx-auto flex-1 min-h-0 w-full max-w-[1400px] flex flex-col xl:grid xl:grid-cols-[276px_minmax(0,1fr)_276px] gap-1.5 sm:gap-2.5 xl:gap-4 overflow-hidden">
+        {/* Mobile/Tablet Top P2 Dock */}
+        <div className="xl:hidden shrink-0">
           <PlayerDock
             player={match.players[1]}
             match={match}
-            diceValue={diceValues[1]}
-            diceRolling={diceRolling}
-            rollCount={rollCounts[1]}
-            stance={stance}
-            selectedAttack={match.activeSlot === 1 ? selectedAttack : null}
-            flippedForTabletop={mode === '2p' && flipP2Tabletop}
-            onSelectStance={setStance}
-            onTapDice={() => handleRollDice()}
+            isActive={match.activePlayerIndex === 1}
+            isAnimating={isAnimating}
+            isRollingDie={isRollingDie && rollingPlayerIndex === 1}
+            dieValue={playerDieValues[1]}
+            selectedAttack={match.activePlayerIndex === 1 ? selectedAttack : null}
+            onSelectDiceMode={handleSelectDiceMode}
+            onRollDice={handleRollDice}
             onSelectAttack={setSelectedAttack}
-            onHoverAttack={setHoveredAttack}
-            onUseSignature={handleUseSignature}
-            onInspectHero={setInspectedSlot}
-            onOpenMobileDrawer={(slot, tab) => setMobileDrawer({ slot, tab })}
+            onLaunchAttack={handleLaunchAttack}
+            onActivateSignature={handleActivateSignature}
+            onInspectHero={setInspectedPlayerIndex}
+            onOpenMobileDrawer={setMobileDrawerPlayer}
+          />
+        </div>
+
+        {/* Desktop Left P1 Dock */}
+        <div className="hidden xl:flex flex-col min-h-0">
+          <PlayerDock
+            player={match.players[0]}
+            match={match}
+            isActive={match.activePlayerIndex === 0}
+            isAnimating={isAnimating}
+            isRollingDie={isRollingDie && rollingPlayerIndex === 0}
+            dieValue={playerDieValues[0]}
+            selectedAttack={match.activePlayerIndex === 0 ? selectedAttack : null}
+            onSelectDiceMode={handleSelectDiceMode}
+            onRollDice={handleRollDice}
+            onSelectAttack={setSelectedAttack}
+            onLaunchAttack={handleLaunchAttack}
+            onActivateSignature={handleActivateSignature}
+            onInspectHero={setInspectedPlayerIndex}
+          />
+        </div>
+
+        {/* Center Board Column */}
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center relative">
+          {/* Desktop Attack Preview Floating Strip */}
+          {attackPreview && (
+            <div
+              className="hidden xl:flex items-center gap-3 px-3.5 py-1.5 mb-1.5 rounded-lg bg-rose-950/85 border border-rose-400/50 text-xs shadow-xl"
+              data-testid="attack-preview-banner"
+            >
+              <span className="font-bold text-white">
+                {attackPreview.attack.icon} {attackPreview.attack.name}:
+              </span>
+              <span className="font-mono-num font-bold text-rose-200">
+                -{attackPreview.projectedDamage} HP · T{attackPreview.defenderStartTile} → T
+                {attackPreview.defenderEndTile}
+              </span>
+              {attackPreview.advantageText && (
+                <span className="font-semibold text-emerald-300">
+                  {attackPreview.advantageText}
+                </span>
+              )}
+              {attackPreview.warningText && (
+                <span className="font-semibold text-amber-300">
+                  ⚠️ {attackPreview.warningText}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Toast Feedback Notice */}
+          {toastNotice && (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-lg bg-[#1A1510]/95 border border-amber-400/60 text-amber-100 text-xs font-bold shadow-2xl whitespace-nowrap">
+              {toastNotice}
+            </div>
+          )}
+
+          <HeroBoard
+            match={match}
+            displayTiles={displayTiles}
+            hoppingPlayer={hoppingPlayer}
+            hitPlayer={hitPlayer}
+            attackBeam={attackBeam}
+            movementTrail={movementTrail}
+            attackPreview={attackPreview}
+            highlightTiles={highlightTiles}
+            shaking={shaking}
+          />
+        </div>
+
+        {/* Desktop Right P2 Dock */}
+        <div className="hidden xl:flex flex-col min-h-0">
+          <PlayerDock
+            player={match.players[1]}
+            match={match}
+            isActive={match.activePlayerIndex === 1}
+            isAnimating={isAnimating}
+            isRollingDie={isRollingDie && rollingPlayerIndex === 1}
+            dieValue={playerDieValues[1]}
+            selectedAttack={match.activePlayerIndex === 1 ? selectedAttack : null}
+            flipTabletop={gameMode === 'pvp' && flipP2Tabletop}
+            onSelectDiceMode={handleSelectDiceMode}
+            onRollDice={handleRollDice}
+            onSelectAttack={setSelectedAttack}
+            onLaunchAttack={handleLaunchAttack}
+            onActivateSignature={handleActivateSignature}
+            onInspectHero={setInspectedPlayerIndex}
+          />
+        </div>
+
+        {/* Mobile/Tablet Bottom P1 Dock */}
+        <div className="xl:hidden shrink-0">
+          <PlayerDock
+            player={match.players[0]}
+            match={match}
+            isActive={match.activePlayerIndex === 0}
+            isAnimating={isAnimating}
+            isRollingDie={isRollingDie && rollingPlayerIndex === 0}
+            dieValue={playerDieValues[0]}
+            selectedAttack={match.activePlayerIndex === 0 ? selectedAttack : null}
+            onSelectDiceMode={handleSelectDiceMode}
+            onRollDice={handleRollDice}
+            onSelectAttack={setSelectedAttack}
+            onLaunchAttack={handleLaunchAttack}
+            onActivateSignature={handleActivateSignature}
+            onInspectHero={setInspectedPlayerIndex}
+            onOpenMobileDrawer={setMobileDrawerPlayer}
           />
         </div>
       </div>
 
-      {/* Mobile Slide-Up Power Drawer (Attacks + Auto-Defenses) */}
-      {mobileDrawer !== null && (
+      {/* Overlays & Modals */}
+      <DiceThrowOverlay
+        throwData={activeDiceThrow}
+        onSkip={() => diceSkipActionRef.current?.()}
+      />
+
+      <AttackClashOverlay clash={attackClash} />
+
+      {mobileDrawerPlayer !== null && (
         <MobilePowerDrawer
-          player={match.players[mobileDrawer.slot]}
+          open={true}
+          player={match.players[mobileDrawerPlayer]}
           match={match}
-          tab={mobileDrawer.tab}
-          selectedAttack={match.activeSlot === mobileDrawer.slot ? selectedAttack : null}
-          onChangeTab={(tab) =>
-            setMobileDrawer((curr) => (curr ? { ...curr, tab } : null))
+          isActive={match.activePlayerIndex === mobileDrawerPlayer}
+          isAnimating={isAnimating}
+          selectedAttack={
+            match.activePlayerIndex === mobileDrawerPlayer ? selectedAttack : null
           }
-          onSelectAttack={(sel) => {
-            if (match.activeSlot === mobileDrawer.slot) {
-              setSelectedAttack(sel);
-            }
-          }}
+          attackPreview={
+            match.activePlayerIndex === mobileDrawerPlayer ? attackPreview : null
+          }
+          onClose={() => setMobileDrawerPlayer(null)}
+          onSelectAttack={setSelectedAttack}
           onLaunchAttack={handleLaunchAttack}
-          onClose={() => setMobileDrawer(null)}
         />
       )}
 
-      {/* Hero Character Attack & XP Inspector Modal */}
-      {inspectedSlot !== null && (
-        <HeroInspectorModal
-          player={match.players[inspectedSlot]}
-          match={match}
-          onSelectAttack={(sel) => {
-            if (match.activeSlot === inspectedSlot) {
-              setSelectedAttack(sel);
-            }
-          }}
-          onClose={() => setInspectedSlot(null)}
-        />
+      <HeroInspectorModal
+        player={inspectedPlayerIndex !== null ? match.players[inspectedPlayerIndex] : null}
+        onClose={() => setInspectedPlayerIndex(null)}
+      />
+
+      <VictoryModal
+        match={match}
+        onRematch={() => startNewMatch(p1Hero, p2Hero, gameMode, diceModesEnabled)}
+        onBackToTitle={() => {
+          clearTimers();
+          soundEngine.stopVoiceover();
+          setScreen('title');
+        }}
+      />
+
+      <CodexModal open={codexOpen} onClose={() => setCodexOpen(false)} />
+
+      {/* Pause Menu Modal */}
+      {pauseMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+          onClick={() => setPauseMenuOpen(false)}
+          data-testid="pause-modal"
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-white/15 bg-[#111826] p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-2xl font-extrabold tracking-wide text-white">
+                  GAME PAUSED
+                </h2>
+                <p className="font-mono-num text-xs text-slate-400">
+                  Turn {match.turnNumber} · {activeHero.name}&apos;s turn
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPauseMenuOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#172030] text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPauseMenuOpen(false)}
+                className="w-full min-h-[46px] rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm uppercase tracking-wider cursor-pointer"
+              >
+                Resume Battle
+              </button>
+
+              {gameMode === 'pvp' && (
+                <button
+                  type="button"
+                  onClick={() => setFlipP2Tabletop((prev) => !prev)}
+                  className="w-full min-h-[44px] rounded-lg border border-white/12 bg-[#161F30] hover:border-amber-400/50 text-slate-200 font-semibold text-xs cursor-pointer"
+                >
+                  Flip P2 Tabletop Panel: {flipP2Tabletop ? 'ON' : 'OFF'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPauseMenuOpen(false);
+                  startNewMatch(p1Hero, p2Hero, gameMode, diceModesEnabled);
+                }}
+                className="w-full min-h-[44px] rounded-lg border border-white/12 bg-[#161F30] hover:border-amber-400/50 text-amber-200 font-semibold text-xs cursor-pointer"
+              >
+                Restart Match
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  clearTimers();
+                  soundEngine.stopVoiceover();
+                  setPauseMenuOpen(false);
+                  setScreen('title');
+                }}
+                className="w-full min-h-[44px] rounded-lg border border-white/12 bg-[#0D131F] hover:border-white/25 text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Hero Select (Progress Saved)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
-
-      {/* Full Inventory Replacement Modal */}
-      {match.phase === 'inventory_full' && (
-        <InventorySwapModal match={match} onSwap={handleInventorySwap} />
-      )}
-
-      {/* Pause Modal */}
-      {screen === 'paused' && (
-        <PauseModal
-          onResume={() => setScreen('playing')}
-          onOpenCodex={() => {
-            setScreen('playing');
-            setCodexOpen(true);
-          }}
-          onRestart={() => startNewMatch()}
-          onReturnTitle={() => {
-            clearAllTimers();
-            setScreen('title');
-          }}
-        />
-      )}
-
-      {/* Victory Modal */}
-      {screen === 'gameover' && (
-        <VictoryModal
-          match={match}
-          onPlayAgain={() => startNewMatch()}
-          onReturnTitle={() => {
-            clearAllTimers();
-            setScreen('title');
-          }}
-        />
-      )}
-
-      {/* Pop-Out 3D Tabletop Dice Throw Overlay */}
-      <DiceThrowOverlay fx={diceThrowFx} />
-
-      {/* Hero vs Hero Attack Clash Animation Overlay */}
-      <AttackClashOverlay fx={clashFx} onDismiss={dismissClashOverlay} />
-
-      {/* Power Codex & Rules Modal */}
-      {codexOpen && <CodexModal onClose={() => setCodexOpen(false)} />}
-
-      {/* Offline Status Pill */}
-      <OfflineIndicator />
     </div>
   );
 }
+
+export default App;

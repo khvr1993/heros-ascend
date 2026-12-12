@@ -1,138 +1,121 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { HEROES } from '../game/catalog';
-import { HeroId, MoveStance } from '../game/types';
-import { DICE_FACE_TRANSFORMS, renderDiceFaces } from './Dice3D';
+import { DiceMode, HeroId } from '../game/types';
+import { Dice3D } from './Dice3D';
 
-export interface DiceThrowFX {
+export interface ActiveDiceThrow {
   id: number;
-  slot: 0 | 1;
+  playerIndex: 0 | 1;
   heroId: HeroId;
-  dieFace: number;
-  steps: number;
-  xpGain: number;
-  stance: MoveStance;
+  value: number;
+  effective: number;
+  mode: DiceMode;
+  settled: boolean;
 }
 
 interface DiceThrowOverlayProps {
-  fx: DiceThrowFX | null;
+  throwData: ActiveDiceThrow | null;
+  onSkip?: () => void;
 }
 
-export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ fx }) => {
-  const [settled, setSettled] = useState(false);
+export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, onSkip }) => {
+  if (!throwData) return null;
 
-  useEffect(() => {
-    if (!fx) {
-      setSettled(false);
-      return;
-    }
-    setSettled(false);
-    // Start in a wild mid-air 3D tumble orientation, then snap smoothly onto the winning face on the next frame
-    const raf1 = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setSettled(true);
-      });
-    });
-    return () => cancelAnimationFrame(raf1);
-  }, [fx]);
-
-  if (!fx) return null;
-
-  const hero = HEROES[fx.heroId];
-  const isP2 = fx.slot === 1;
-  const safeVal = Math.max(1, Math.min(6, fx.dieFace));
-  const target = DICE_FACE_TRANSFORMS[safeVal];
-
-  // Initial mid-air wild 3-axis tumble -> settles cleanly onto target face (2 full spins)
-  const cubeTransform = settled
-    ? `rotateX(${target.x + 720}deg) rotateY(${target.y + 720}deg)`
-    : `rotateX(${target.x - 190}deg) rotateY(${target.y - 260}deg) rotateZ(-48deg)`;
-
-  const standingTiltY = isP2 ? -22 : 22;
-  const themeClass = isP2 ? 'dice-theme-sky' : 'dice-theme-amber';
-
-  const stanceTag =
-    fx.stance === 'power_dash'
-      ? `POWER DASH · ${fx.steps} STEPS`
-      : fx.stance === 'precision'
-      ? `PRECISION STEP · ${fx.steps} STEPS`
-      : `${fx.steps} ${fx.steps === 1 ? 'STEP' : 'STEPS'}`;
+  const hero = HEROES[throwData.heroId];
+  const isP1 = throwData.playerIndex === 0;
+  const theme = isP1 ? 'amber' : 'sky';
 
   return (
     <div
-      key={fx.id}
+      key={throwData.id}
+      onClick={onSkip}
+      className={`fixed inset-0 z-50 flex items-center justify-center ${
+        onSkip ? 'cursor-pointer' : 'pointer-events-none'
+      }`}
       data-testid="dice-throw-overlay"
-      aria-live="polite"
-      className="pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center"
     >
-      {/* Subtle focused radial tabletop vignette directly behind the floating 3D die */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(9,13,20,0.52)_0%,rgba(9,13,20,0.12)_38%,transparent_70%)]"
-      />
+      {/* Subtle Dark Backdrop */}
+      <div className="absolute inset-0 bg-[#05080F]/65 backdrop-blur-[3px] animate-fade-in" />
 
-      {/* 3D Floating Tabletop Stage */}
+      {/* Center Stage Arena */}
       <div className="relative flex flex-col items-center justify-center">
-        {/* Expanding Shockwave Ring on the sheet upon die slam */}
+        {/* Sleek Hero Callout Header */}
         <div
-          aria-hidden="true"
-          className={`animate-dice-slam-ring absolute top-[96px] h-28 w-28 rounded-full border-4 ${
-            isP2
-              ? 'border-sky-400/80 shadow-[0_0_28px_rgba(56,189,248,0.65)]'
-              : 'border-amber-400/80 shadow-[0_0_28px_rgba(245,158,11,0.65)]'
-          }`}
-        />
-
-        {/* Dynamic Cast Shadow on the sheet that reacts to die height */}
-        <div
-          aria-hidden="true"
-          className="animate-dice-shadow absolute top-[120px] h-11 w-36 rounded-full bg-black/85"
-        />
-
-        {/* Giant 3D Die coming off the sheet toward the viewer & landing solidly */}
-        <div className={isP2 ? 'animate-dice-throw-p2' : 'animate-dice-throw-p1'}>
-          <div className={`dice-scene-lg ${themeClass}`}>
-            <div
-              className="dice-stage-tilt"
-              style={{
-                transform: `rotateX(-24deg) rotateY(${standingTiltY}deg)`,
-              }}
-            >
-              <div
-                className="dice-cube-throw"
-                style={{
-                  transform: cubeTransform,
-                }}
-              >
-                {renderDiceFaces()}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Crisp Landed Roll Readout below the standing 3D die */}
-        <div
-          className={`animate-dice-result-pop mt-12 flex items-center gap-3 rounded-xl border-2 px-4 py-2 shadow-[0_14px_40px_rgba(0,0,0,0.75)] ${
-            isP2
-              ? 'border-sky-400/80 bg-[#0D1A2B]/95'
-              : 'border-amber-400/80 bg-[#1B1610]/95'
+          className={`mb-6 flex items-center gap-2.5 rounded-lg border px-3.5 py-1.5 shadow-2xl ${
+            isP1
+              ? 'border-amber-400/50 bg-[#141A26]/95 text-amber-200'
+              : 'border-sky-400/50 bg-[#101A28]/95 text-sky-200'
           }`}
         >
           <img
-            src={hero.image}
+            src={hero.avatar}
             alt={hero.name}
-            className="h-9 w-9 rounded-lg border border-white/15 object-cover"
+            draggable={false}
+            className="h-6 w-6 rounded-md object-cover object-top border border-white/30"
           />
-          <div className="leading-tight">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-2xl font-extrabold tracking-wide text-white uppercase">
-                {hero.name} Rolled {safeVal}!
+          <span className="font-display text-sm font-extrabold uppercase tracking-wider text-white">
+            {hero.name} Rolls
+          </span>
+        </div>
+
+        {/* Parabolic 3D Throw + Cast Shadow + Impact Slam Ring */}
+        <div className="relative flex items-center justify-center">
+          {/* Dynamic Cast Shadow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-8 h-8 w-32 rounded-full bg-black/85 animate-dice-shadow-throw"
+          />
+
+          {/* Impact Slam Ring */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -bottom-6 h-24 w-24 rounded-full border-2 animate-dice-slam-ring ${
+              isP1 ? 'border-amber-400/80' : 'border-sky-400/80'
+            }`}
+          />
+
+          <div className={isP1 ? 'animate-dice-throw-p1' : 'animate-dice-throw-p2'}>
+            <Dice3D
+              value={throwData.value}
+              rolling={!throwData.settled}
+              disabled={false}
+              mode={throwData.mode}
+              theme={theme}
+              size="lg"
+            />
+          </div>
+        </div>
+
+        {/* Settled Number Pop Badge */}
+        <div className="mt-10 h-12 flex items-center justify-center">
+          {throwData.settled ? (
+            <div
+              className={`flex items-center gap-2.5 rounded-xl border px-4 py-1.5 shadow-2xl animate-dice-result-pop ${
+                isP1
+                  ? 'border-amber-400/70 bg-[#141A26]/95'
+                  : 'border-sky-400/70 bg-[#101A28]/95'
+              }`}
+            >
+              <span
+                className={`font-mono-num text-2xl font-extrabold ${
+                  isP1 ? 'text-amber-300' : 'text-sky-300'
+                }`}
+              >
+                {throwData.value}
+              </span>
+              <span className="font-display text-sm font-extrabold uppercase tracking-wider text-white">
+                {throwData.mode === 'dash'
+                  ? `→ +${throwData.effective} Dash`
+                  : throwData.value === 6
+                  ? 'Bonus Roll!'
+                  : `Step${throwData.effective > 1 ? 's' : ''}`}
               </span>
             </div>
-            <div className="flex items-center gap-2 font-mono-num text-[11px] font-bold tracking-wider uppercase">
-              <span className={isP2 ? 'text-sky-300' : 'text-amber-300'}>{stanceTag}</span>
-              <span className="text-emerald-300">+{fx.xpGain} XP</span>
-            </div>
-          </div>
+          ) : (
+            <span className="font-mono-num text-xs font-semibold uppercase tracking-widest text-slate-400">
+              {onSkip ? 'Rolling… (Tap to skip)' : 'Rolling…'}
+            </span>
+          )}
         </div>
       </div>
     </div>

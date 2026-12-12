@@ -1,249 +1,95 @@
 import React, { useState } from 'react';
 import {
+  ATTACK_COOLDOWN_TURNS,
   ATTACK_POWERS,
-  DEFENSE_POWERS,
-  HAZARD_EFFECTS,
+  HAZARD_POWERS,
   HEROES,
   SELF_POWER_UPS,
+  WIN_TILE,
 } from '../game/catalog';
 import { MatchState } from '../game/types';
-import { PowerSticker } from './PowerStickers';
 
-/* 1. Pause Modal */
-interface PauseModalProps {
-  onResume: () => void;
-  onRestart: () => void;
-  onReturnTitle: () => void;
-  onOpenCodex?: () => void;
-}
+/* -------------------------------------------------------------------------- */
+/* 1. VICTORY MODAL                                                           */
+/* -------------------------------------------------------------------------- */
 
-export const PauseModal: React.FC<PauseModalProps> = ({
-  onResume,
-  onRestart,
-  onReturnTitle,
-  onOpenCodex,
-}) => (
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="pause-modal-title"
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-  >
-    <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#101622] p-6 shadow-2xl">
-      <h2
-        id="pause-modal-title"
-        className="font-display text-3xl font-extrabold tracking-wide text-white"
-      >
-        Match Paused
-      </h2>
-      <p className="mt-1 text-xs text-slate-400">
-        Your current board positions, HP, and collected power vaults are preserved.
-      </p>
-      <div className="mt-5 flex flex-col gap-2.5">
-        <button
-          type="button"
-          onClick={onResume}
-          className="w-full rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer"
-        >
-          Resume Match
-        </button>
-        {onOpenCodex && (
-          <button
-            type="button"
-            onClick={onOpenCodex}
-            className="w-full rounded-lg border border-white/15 bg-[#161F30] px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:border-amber-400/50 cursor-pointer"
-          >
-            Power Codex & Rules
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onRestart}
-          className="w-full rounded-lg border border-white/15 bg-[#161F30] px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:border-white/30 cursor-pointer"
-        >
-          Restart Match
-        </button>
-        <button
-          type="button"
-          onClick={onReturnTitle}
-          className="w-full rounded-lg border border-white/10 bg-transparent px-4 py-2.5 text-sm font-semibold text-slate-400 transition-colors hover:text-white cursor-pointer"
-        >
-          Change Heroes
-        </button>
-      </div>
-    </div>
-  </div>
-);
-
-/* 2. Victory Modal */
 interface VictoryModalProps {
   match: MatchState;
-  onPlayAgain: () => void;
-  onReturnTitle: () => void;
+  onRematch: () => void;
+  onBackToTitle: () => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
   match,
-  onPlayAgain,
-  onReturnTitle,
+  onRematch,
+  onBackToTitle,
 }) => {
-  if (match.winnerSlot === null) return null;
-  const winner = match.players[match.winnerSlot];
-  const loser = match.players[match.winnerSlot === 0 ? 1 : 0];
-  const winnerHero = HEROES[winner.heroId];
+  if (match.phase !== 'victory' || match.winnerIndex === null) return null;
+  const winner = match.players[match.winnerIndex];
+  const hero = HEROES[winner.heroId];
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="victory-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+      data-testid="victory-modal"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-xl border border-amber-400/50 bg-[#101622] shadow-2xl">
-        <div className="relative h-56 w-full overflow-hidden bg-[#080B12]">
-          <img
-            src={winnerHero.image}
-            alt={winnerHero.name}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover object-top"
-          />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#101622] via-[#101622]/75 to-transparent p-5 pt-14">
-            <div className="text-xs font-bold tracking-wider text-amber-400">
-              COSMIC SUMMIT CLAIMED · TILE 100
-            </div>
-            <h2
-              id="victory-modal-title"
-              className="font-display text-4xl font-extrabold leading-none tracking-wide text-white"
-            >
-              {winnerHero.name} Wins!
-            </h2>
-            <p className="mt-1 text-xs text-slate-300">
-              {winner.name} defeated {loser.name} (Tile {loser.position}) in {match.turnNumber} turns.
-            </p>
+      <div className="w-full max-w-md rounded-3xl border-2 border-amber-400/75 bg-gradient-to-b from-slate-900 via-[#0d162d] to-slate-950 p-6 text-center shadow-[0_24px_80px_rgba(251,191,36,0.3)]">
+        <div className="text-5xl mb-2 animate-bounce">🏆</div>
+        <div className="inline-block px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs font-black uppercase tracking-widest">
+          Champion of Tile {WIN_TILE}
+        </div>
+
+        <div className="mt-4 flex justify-center">
+          <div className="relative">
+            <img
+              src={hero.avatar}
+              alt={hero.name}
+              draggable={false}
+              className="w-28 h-28 rounded-2xl object-cover border-4 border-amber-300 shadow-[0_0_32px_rgba(251,191,36,0.55)]"
+            />
+            <span className="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black">
+              {winner.isAI ? 'AI' : `P${winner.index + 1}`}
+            </span>
           </div>
         </div>
 
-        <div className="p-5">
-          {/* Mastery Metrics */}
-          <div className="grid grid-cols-3 gap-2 border-b border-white/10 pb-4 text-center">
-            <div className="rounded-lg bg-[#161F30] p-2.5">
-              <div className="font-mono-num text-xl font-bold text-amber-300">
-                {match.turnNumber}
-              </div>
-              <div className="text-[11px] text-slate-400">Turns</div>
-            </div>
-            <div className="rounded-lg bg-[#161F30] p-2.5">
-              <div className="font-mono-num text-xl font-bold text-red-300">
-                {winner.stats.damageDealt}
-              </div>
-              <div className="text-[11px] text-slate-400">Damage Dealt</div>
-            </div>
-            <div className="rounded-lg bg-[#161F30] p-2.5">
-              <div className="font-mono-num text-xl font-bold text-sky-300">
-                {winner.stats.attacksBlocked + winner.stats.powerUpsTriggered}
-              </div>
-              <div className="text-[11px] text-slate-400">Powers & Blocks</div>
-            </div>
+        <h2 className="font-display text-3xl font-black text-white mt-4">{hero.name} Wins!</h2>
+        <p className="text-sm text-slate-300 mt-1">
+          Conquered the 100-tile arena in <span className="text-amber-300 font-bold">{match.turnNumber}</span> turns.
+        </p>
+
+        {/* Match Stats */}
+        <div className="grid grid-cols-3 gap-2 mt-5 text-center">
+          <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div className="text-lg font-black text-rose-400">{winner.damageDealt}</div>
+            <div className="text-[10px] font-bold uppercase text-slate-400">Damage</div>
           </div>
-
-          <div className="mt-4 flex items-center gap-3">
-            <button
-              type="button"
-              data-start="true"
-              onClick={onPlayAgain}
-              className="flex-1 rounded-lg bg-amber-400 px-4 py-3 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap"
-            >
-              Play Again
-            </button>
-            <button
-              type="button"
-              onClick={onReturnTitle}
-              className="rounded-lg border border-white/15 bg-[#161F30] px-4 py-3 text-sm font-semibold text-slate-200 transition-colors hover:border-white/30 cursor-pointer whitespace-nowrap"
-            >
-              Hero Select
-            </button>
+          <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div className="text-lg font-black text-amber-400">{winner.attacksLanded}</div>
+            <div className="text-[10px] font-bold uppercase text-slate-400">Attacks</div>
           </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* 3. Inventory Full Swap Modal */
-interface InventorySwapModalProps {
-  match: MatchState;
-  onSwap: (replaceIndex: number | null) => void;
-}
-
-export const InventorySwapModal: React.FC<InventorySwapModalProps> = ({ match, onSwap }) => {
-  if (match.phase !== 'inventory_full' || !match.pendingPickup) return null;
-  const { playerSlot, category, powerId } = match.pendingPickup;
-  const player = match.players[playerSlot];
-  const newCard =
-    category === 'attack' ? ATTACK_POWERS[powerId] : DEFENSE_POWERS[powerId];
-  if (!newCard) return null;
-
-  const existingIds = category === 'attack' ? player.attacks : player.defenses;
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="vault-swap-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-    >
-      <div className="w-full max-w-md rounded-xl border border-amber-400/45 bg-[#101622] p-5 shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-white/10 pb-3.5">
-          <PowerSticker id={newCard.sticker} className="h-11 w-11 shrink-0" />
-          <div>
-            <div className="text-xs font-semibold text-amber-300">
-              {category === 'attack' ? 'Attack' : 'Defense'} Vault Full (3/3)
-            </div>
-            <h2
-              id="vault-swap-title"
-              className="font-display text-2xl font-extrabold text-white"
-            >
-              Found {newCard.name}
-            </h2>
-            <p className="text-xs text-slate-300">{newCard.description}</p>
+          <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div className="text-lg font-black text-emerald-400">{winner.boostsTriggered}</div>
+            <div className="text-[10px] font-bold uppercase text-slate-400">Boosts</div>
           </div>
         </div>
 
-        <div className="mt-3.5 space-y-2">
-          <div className="text-xs text-slate-400">
-            Select an existing card to replace, or keep your current vault:
-          </div>
-          {existingIds.map((id, idx) => {
-            const existing =
-              category === 'attack' ? ATTACK_POWERS[id] : DEFENSE_POWERS[id];
-            if (!existing) return null;
-            return (
-              <button
-                key={`${id}-${idx}`}
-                type="button"
-                onClick={() => onSwap(idx)}
-                className="flex w-full items-center gap-3 rounded-lg border border-white/15 bg-[#161F30] p-2.5 text-left transition-colors hover:border-amber-400 cursor-pointer"
-              >
-                <PowerSticker id={existing.sticker} className="h-8 w-8 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-slate-100">{existing.name}</div>
-                  <div className="truncate text-[11px] text-slate-400">
-                    {existing.description}
-                  </div>
-                </div>
-                <span className="text-xs font-semibold text-amber-300">Replace</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 flex justify-end">
+        {/* Actions */}
+        <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
           <button
             type="button"
-            onClick={() => onSwap(null)}
-            className="rounded-lg border border-white/15 px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+            onClick={onRematch}
+            data-testid="victory-rematch-btn"
+            className="flex-1 min-h-[48px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm cursor-pointer transition-all shadow-[0_6px_22px_rgba(245,158,11,0.3)]"
           >
-            Discard New Card
+            Rematch
+          </button>
+          <button
+            type="button"
+            onClick={onBackToTitle}
+            className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#111826] hover:bg-slate-800 border border-slate-700/80 text-slate-200 font-bold text-sm cursor-pointer transition-all"
+          >
+            Hero Select
           </button>
         </div>
       </div>
@@ -251,188 +97,190 @@ export const InventorySwapModal: React.FC<InventorySwapModalProps> = ({ match, o
   );
 };
 
-/* 4. Power Codex & Rules Modal */
+/* -------------------------------------------------------------------------- */
+/* 2. RULES & TILES CODEX MODAL (NO DEFENSES TAB)                             */
+/* -------------------------------------------------------------------------- */
+
 interface CodexModalProps {
+  open: boolean;
   onClose: () => void;
 }
 
-export const CodexModal: React.FC<CodexModalProps> = ({ onClose }) => {
-  const [tab, setTab] = useState<'attacks' | 'defenses' | 'boosts' | 'rules'>('rules');
+export const CodexModal: React.FC<CodexModalProps> = ({ open, onClose }) => {
+  const [tab, setTab] = useState<'rules' | 'tiles' | 'attacks'>('rules');
+  if (!open) return null;
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="codex-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+      onClick={onClose}
+      data-testid="codex-modal"
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-white/15 bg-[#101622] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+      <div
+        className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-2xl border border-slate-700/80 bg-[#0C111C] shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between bg-[#111826]">
           <div>
-            <h2 id="codex-title" className="font-display text-3xl font-extrabold text-white">
-              Power Codex & Rules
-            </h2>
+            <h2 className="text-lg font-extrabold text-white">Hero Ascent Codex</h2>
             <p className="text-xs text-slate-400">
-              Attacks, Reactive Defenses, Self-Power-Ups, Hazards & Tactical Moves
+              Board tiles, Health Collapse, and Hero XP Attacks
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Power Codex"
-            className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+            aria-label="Close Codex"
+            data-testid="close-codex-btn"
+            className="w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-200 font-bold cursor-pointer"
           >
-            Close
+            ✕
           </button>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-1 border-b border-white/10 bg-[#0C111C] px-5 py-2.5">
+        {/* Tabs */}
+        <div className="px-5 pt-3 flex gap-1.5 border-b border-slate-800 pb-3">
           {(
             [
-              ['rules', 'Rules & Moves'],
-              ['attacks', 'Attacks (6)'],
-              ['defenses', 'Defenses (5)'],
-              ['boosts', 'Boosts & Hazards'],
+              { id: 'rules', label: 'How to Play' },
+              { id: 'tiles', label: 'Boost & Hazard Tiles' },
+              { id: 'attacks', label: 'Hero Attacks' },
             ] as const
-          ).map(([key, label]) => (
+          ).map((t) => (
             <button
-              key={key}
+              key={t.id}
               type="button"
-              onClick={() => setTab(key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                tab === key
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-all ${
+                tab === t.id
                   ? 'bg-amber-400 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-100'
+                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              {label}
+              {t.label}
             </button>
           ))}
         </div>
 
-        <div className="overflow-y-auto p-5 text-sm text-slate-300">
+        {/* Tab Body */}
+        <div className="p-5 overflow-y-auto space-y-3 text-sm text-slate-300">
           {tab === 'rules' && (
+            <div className="space-y-3">
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 mb-1">
+                  🏆 Win Condition
+                </h3>
+                <p className="text-xs leading-relaxed">
+                  First hero to reach <strong className="text-white">Tile {WIN_TILE}</strong> wins the match.
+                  Rolling a 6 or landing on a Bonus Sprint tile grants an extra roll!
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-emerald-500/30 p-3.5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-emerald-300 mb-1">
+                  🚀 Board Tiles: Boosts, Health & Hazards
+                </h3>
+                <p className="text-xs leading-relaxed">
+                  Special board tiles only grant <strong className="text-emerald-200">Health & Position Boosts</strong> (like
+                  +20 Hyper Warps, +15 Quantum Leaps, +10 Bifrost Warps, and +35 HP Senzu Beans) or trigger{' '}
+                  <strong className="text-fuchsia-200">Hazards</strong> that drain HP and drop you back tiles.
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-rose-500/30 p-3.5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-rose-300 mb-1">
+                  ⚡ Hero Attacks & 2-Turn Cooldown
+                </h3>
+                <p className="text-xs leading-relaxed">
+                  Every dice roll charges your <strong className="text-violet-300">Power XP</strong>. Spend XP before rolling to unleash
+                  your hero&apos;s attacks — dealing direct HP damage and knocking your rival down positions! After attacking, there is a{' '}
+                  <strong className="text-amber-300">{ATTACK_COOLDOWN_TURNS}-turn cooldown</strong> before your next attack.
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-red-500/30 p-3.5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-red-300 mb-1">
+                  💀 Health Collapse (50% Drop)
+                </h3>
+                <p className="text-xs leading-relaxed">
+                  If a hero&apos;s HP drops to 0 from a rival attack or hazard, they suffer a{' '}
+                  <strong className="text-white">Health Collapse</strong> — falling back 50% of their board progress
+                  (e.g., Tile 60 → Tile 30) and reviving with Second Wind HP & bonus XP.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {tab === 'tiles' && (
             <div className="space-y-4">
               <div>
-                <h3 className="font-display text-xl font-bold text-amber-300">
-                  1. Objective & Health Collapse
+                <h3 className="text-xs font-black uppercase tracking-wider text-emerald-300 mb-2">
+                  🚀 Boost & Health Tiles
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                  Be the first hero to reach <strong>Tile 100</strong>. Both heroes start with{' '}
-                  <strong>100 HP</strong>. If your HP ever hits <strong>0 or below</strong>, you
-                  suffer a <strong>Health Collapse</strong>: you immediately drop back by{' '}
-                  <strong>50% of your current tile progress</strong> (e.g., Tile 50 → Tile 25) and
-                  recover with Second Wind HP (60 HP, or 75 HP for Goku).
-                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {Object.values(SELF_POWER_UPS).map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-xl bg-emerald-950/35 border border-emerald-500/30 p-2.5 flex items-start gap-2.5"
+                    >
+                      <span className="text-xl shrink-0">{p.icon}</span>
+                      <div>
+                        <div className="text-xs font-black text-white">
+                          {p.name}{' '}
+                          <span className="text-emerald-300 font-bold">({p.shortLabel})</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 mt-0.5">{p.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
+
               <div>
-                <h3 className="font-display text-xl font-bold text-amber-300">
-                  2. Roll-to-Charge Power XP, Pre-Roll Attacks &amp; Auto-Defense
+                <h3 className="text-xs font-black uppercase tracking-wider text-fuchsia-300 mb-2">
+                  ☢️ Hazard Traps
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                  Every dice roll charges your hero&apos;s <strong>Power XP</strong> (higher rolls give
-                  more XP!). Tap any hero on the board panel to see their 4 unlockable attacks.
-                  Attacks are always used <strong>before rolling the dice</strong> on your turn—preview
-                  the exact tile your rival will land on first so you don&apos;t hand them a boost!
-                  When attacked, your <strong>best Defense card triggers automatically</strong>.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-display text-xl font-bold text-amber-300">
-                  3. Three Tactical Move Stances + Hero Clash
-                </h3>
-                <ul className="mt-1.5 space-y-1.5 text-xs text-slate-300">
-                  <li>
-                    <strong className="text-slate-100">Standard Roll (1–6):</strong> Balanced
-                    movement with zero HP cost.
-                  </li>
-                  <li>
-                    <strong className="text-amber-300">Power Dash (Roll +2, -10 HP):</strong> Spend
-                    10 HP to sprint further toward a key boost or Tile 100.
-                  </li>
-                  <li>
-                    <strong className="text-sky-300">Precision Step (1–3):</strong> Controlled short
-                    step to snipe a power tile right ahead of you.
-                  </li>
-                  <li>
-                    <strong className="text-red-300">Hero Clash:</strong> Landing on the exact same
-                    tile as your rival deals 10 HP bump damage and knocks them back 2 tiles!
-                  </li>
-                </ul>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {Object.values(HAZARD_POWERS).map((h) => (
+                    <div
+                      key={h.id}
+                      className="rounded-xl bg-fuchsia-950/35 border border-fuchsia-500/30 p-2.5 flex items-start gap-2.5"
+                    >
+                      <span className="text-xl shrink-0">{h.icon}</span>
+                      <div>
+                        <div className="text-xs font-black text-white">
+                          {h.name}{' '}
+                          <span className="text-fuchsia-300 font-bold">({h.shortLabel})</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 mt-0.5">{h.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
 
           {tab === 'attacks' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {Object.values(ATTACK_POWERS).map((atk) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {Object.values(ATTACK_POWERS).map((a) => (
                 <div
-                  key={atk.id}
-                  className="flex items-start gap-3 rounded-lg border border-red-500/25 bg-[#151824] p-3"
+                  key={a.id}
+                  className="rounded-xl bg-rose-950/30 border border-rose-500/30 p-2.5 flex items-start gap-2.5"
                 >
-                  <PowerSticker id={atk.sticker} className="h-9 w-9 shrink-0" />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-white">{atk.name}</span>
-                      <span className="font-mono-num text-[11px] font-bold text-amber-300">
-                        {atk.xpCost > 0 ? `${atk.xpCost} XP` : 'FREE CARD'}
+                  <span className="text-xl shrink-0">{a.icon}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
+                      <span>{a.name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200">
+                        {a.xpCost} XP
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">{atk.description}</p>
+                    <div className="text-[10px] font-bold text-slate-400">
+                      {HEROES[a.heroId].name} · -{a.damage} HP · -{a.knockback} Tiles
+                      {a.skipTurn ? ' · Stun' : ''}
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5">{a.description}</p>
                   </div>
                 </div>
               ))}
-            </div>
-          )}
-
-          {tab === 'defenses' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {Object.values(DEFENSE_POWERS).map((def) => (
-                <div
-                  key={def.id}
-                  className="flex items-start gap-3 rounded-lg border border-sky-500/25 bg-[#111A28] p-3"
-                >
-                  <PowerSticker id={def.sticker} className="h-9 w-9 shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold text-white">{def.name}</div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">{def.description}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {tab === 'boosts' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {Object.values(SELF_POWER_UPS).map((boost) => (
-                  <div
-                    key={boost.id}
-                    className="flex items-start gap-3 rounded-lg border border-emerald-500/25 bg-[#0F1E1C] p-3"
-                  >
-                    <PowerSticker id={boost.sticker} className="h-9 w-9 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-emerald-200">{boost.name}</div>
-                      <p className="mt-0.5 text-[11px] text-slate-400">{boost.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {Object.values(HAZARD_EFFECTS).map((haz) => (
-                  <div
-                    key={haz.id}
-                    className="flex items-start gap-3 rounded-lg border border-fuchsia-500/25 bg-[#1C1226] p-3"
-                  >
-                    <PowerSticker id={haz.sticker} className="h-9 w-9 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-fuchsia-200">{haz.name}</div>
-                      <p className="mt-0.5 text-[11px] text-slate-400">{haz.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
         </div>

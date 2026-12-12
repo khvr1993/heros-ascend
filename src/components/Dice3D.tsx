@@ -1,27 +1,22 @@
 import React from 'react';
+import { DiceMode } from '../game/types';
 
 interface Dice3DProps {
   value: number;
   rolling: boolean;
-  rollCount: number;
-  interactive?: boolean;
-  disabled?: boolean;
-  ariaLabel?: string;
-  accentColor?: 'amber' | 'sky';
-  size?: 'xs' | 'sm' | 'lg';
+  disabled: boolean;
+  mode: DiceMode;
+  theme?: 'amber' | 'sky';
+  size?: 'xs' | 'md' | 'lg';
   onRoll?: () => void;
+  testId?: string;
+  ariaLabel?: string;
 }
 
-export const DICE_FACE_TRANSFORMS: Record<number, { x: number; y: number }> = {
-  1: { x: 0, y: 0 },
-  2: { x: 0, y: -90 },
-  3: { x: -90, y: 0 },
-  4: { x: 90, y: 0 },
-  5: { x: 0, y: 90 },
-  6: { x: 0, y: 180 },
-};
-
-const PIP_LAYOUTS: Record<number, number[]> = {
+/**
+ * Exact 3x3 pip positions for faces 1–6 matching khvr1993.github.io/heros-ladder.
+ */
+const PIP_POSITIONS: Record<number, number[]> = {
   1: [4],
   2: [0, 8],
   3: [0, 4, 8],
@@ -30,111 +25,136 @@ const PIP_LAYOUTS: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
-export function renderDiceFaces() {
-  return [1, 2, 3, 4, 5, 6].map((faceNum) => {
-    const activePips = PIP_LAYOUTS[faceNum];
-    return (
-      <div key={faceNum} className={`dice-face dice-face-${faceNum}`}>
-        {Array.from({ length: 9 }, (_, i) => (
-          <span
-            key={i}
-            className={activePips.includes(i) ? 'dice-pip' : 'opacity-0'}
-          />
-        ))}
-      </div>
-    );
-  });
-}
+/**
+ * Exact cube rotations aligning each .dice-face-1..6 forward inside .dice-stage-tilt:
+ * - dice-face-1: rotateY(0deg)   -> cube rotateX(0deg) rotateY(0deg)
+ * - dice-face-2: rotateY(90deg)  -> cube rotateX(0deg) rotateY(-90deg)
+ * - dice-face-3: rotateX(90deg)  -> cube rotateX(-90deg) rotateY(0deg)
+ * - dice-face-4: rotateX(-90deg) -> cube rotateX(90deg) rotateY(0deg)
+ * - dice-face-5: rotateY(-90deg) -> cube rotateX(0deg) rotateY(90deg)
+ * - dice-face-6: rotateY(180deg) -> cube rotateX(0deg) rotateY(180deg)
+ */
+const FACE_ROTATIONS: Record<number, string> = {
+  1: 'rotateX(0deg) rotateY(0deg)',
+  2: 'rotateX(0deg) rotateY(-90deg)',
+  3: 'rotateX(-90deg) rotateY(0deg)',
+  4: 'rotateX(90deg) rotateY(0deg)',
+  5: 'rotateX(0deg) rotateY(90deg)',
+  6: 'rotateX(0deg) rotateY(180deg)',
+};
+
+const DieFace: React.FC<{ face: 1 | 2 | 3 | 4 | 5 | 6 }> = ({ face }) => {
+  const pips = PIP_POSITIONS[face];
+  return (
+    <div className={`dice-face dice-face-${face}`}>
+      {Array.from({ length: 9 }).map((_, idx) =>
+        pips.includes(idx) ? (
+          <span key={idx} className="dice-pip" />
+        ) : (
+          <span key={idx} className="opacity-0" />
+        )
+      )}
+    </div>
+  );
+};
 
 export const Dice3D: React.FC<Dice3DProps> = ({
   value,
   rolling,
-  rollCount,
-  interactive = false,
-  disabled = false,
-  ariaLabel,
-  accentColor = 'amber',
-  size = 'sm',
+  disabled,
+  mode,
+  theme = 'amber',
+  size = 'md',
   onRoll,
+  testId = 'dice-roll-btn',
+  ariaLabel,
 }) => {
-  const safeVal = Math.max(1, Math.min(6, value));
-  const target = DICE_FACE_TRANSFORMS[safeVal];
-  const spinX = target.x + rollCount * 360 + (rolling ? 225 : 0);
-  const spinY = target.y + rollCount * 360 + (rolling ? 315 : 0);
-  const themeClass = accentColor === 'sky' ? 'dice-theme-sky' : 'dice-theme-amber';
+  const safeVal = Math.max(1, Math.min(6, value || 1));
 
-  // Isometric standing angle so the die clearly shows 3 faces standing on the tabletop sheet
-  const restingTiltY = accentColor === 'sky' ? -24 : 24;
+  const sceneClass =
+    size === 'lg'
+      ? 'dice-scene-lg'
+      : size === 'xs'
+      ? 'dice-scene-xs'
+      : 'dice-scene';
 
-  const cube = (
-    <div className="relative flex flex-col items-center justify-center select-none">
-      {/* Grounded contact shadow on the tabletop sheet */}
+  const themeClass =
+    mode === 'dash'
+      ? 'dice-theme-dash'
+      : mode === 'precision'
+      ? 'dice-theme-sky'
+      : theme === 'sky'
+      ? 'dice-theme-sky'
+      : 'dice-theme-amber';
+
+  const cubeContent = (
+    <div className={`relative flex flex-col items-center justify-center select-none`}>
+      {/* Cast ground shadow under 3D cube */}
+      {size !== 'lg' && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute rounded-full bg-black/80 transition-all duration-200 ${
+            size === 'xs'
+              ? '-bottom-1.5 h-2.5 w-8 blur-[3px]'
+              : '-bottom-2 h-3 w-11 blur-[4px]'
+          } group-hover:scale-85 group-hover:opacity-55`}
+        />
+      )}
+
       <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute rounded-full bg-black/80 transition-all duration-200 ${
-          size === 'xs'
-            ? '-bottom-1.5 h-2.5 w-8 blur-[3px]'
-            : '-bottom-2.5 h-3.5 w-11 blur-[5px]'
-        } ${!disabled && interactive ? 'group-hover:scale-85 group-hover:opacity-55' : ''}`}
-      />
-      <div
-        className={`${
-          size === 'lg'
-            ? 'dice-scene-lg'
-            : size === 'xs'
-            ? 'dice-scene-xs'
-            : 'dice-scene'
-        } ${themeClass} shrink-0 transition-transform duration-200 ${
-          !disabled && interactive ? 'group-hover:-translate-y-1.5' : ''
+        className={`${sceneClass} ${themeClass} shrink-0 transition-transform duration-200 ${
+          onRoll && !disabled ? 'group-hover:-translate-y-1' : ''
         }`}
       >
         <div
           className="dice-stage-tilt"
-          style={{
-            transform: `rotateX(-24deg) rotateY(${restingTiltY}deg)`,
-          }}
+          style={{ transform: 'rotateX(-24deg) rotateY(24deg)' }}
         >
           <div
-            className="dice-cube"
+            className={`${size === 'lg' ? 'dice-cube-throw' : 'dice-cube'} ${
+              rolling ? 'animate-dice-tumble' : ''
+            }`}
             style={{
-              transform: `rotateX(${spinX}deg) rotateY(${spinY}deg)`,
+              transform: rolling ? undefined : FACE_ROTATIONS[safeVal],
             }}
           >
-            {renderDiceFaces()}
+            <DieFace face={1} />
+            <DieFace face={2} />
+            <DieFace face={3} />
+            <DieFace face={4} />
+            <DieFace face={5} />
+            <DieFace face={6} />
           </div>
         </div>
       </div>
     </div>
   );
 
-  if (!interactive) {
-    return (
-      <div aria-label={ariaLabel ?? `Dice showing ${safeVal}`}>
-        {cube}
-      </div>
-    );
+  if (!onRoll) {
+    return cubeContent;
   }
 
-  const ringActive =
-    accentColor === 'amber'
-      ? 'animate-turn-die-amber border-amber-300 bg-gradient-to-b from-amber-300/28 via-[#261E14] to-[#101420] hover:border-amber-200 active:scale-95 cursor-pointer'
-      : 'animate-turn-die-sky border-sky-300 bg-gradient-to-b from-sky-300/28 via-[#12263A] to-[#0D1420] hover:border-sky-200 active:scale-95 cursor-pointer';
+  const isAmber = theme !== 'sky';
+  const padSizeClass = size === 'xs' ? 'h-[54px] w-[54px]' : 'h-[74px] w-[74px]';
+  const activePadStyle = isAmber
+    ? 'animate-turn-die-amber border-amber-300 bg-gradient-to-b from-amber-300/28 via-[#261E14] to-[#101420] hover:border-amber-200 active:scale-95 cursor-pointer'
+    : 'animate-turn-die-sky border-sky-300 bg-gradient-to-b from-sky-300/28 via-[#122233] to-[#101420] hover:border-sky-200 active:scale-95 cursor-pointer';
+
+  const inactivePadStyle =
+    'border-white/10 bg-[#0F1522] opacity-60 cursor-not-allowed';
 
   return (
     <button
       type="button"
-      disabled={disabled}
       onClick={onRoll}
-      aria-label={ariaLabel ?? `Tap dice to roll, currently showing ${safeVal}`}
-      className={`group relative flex shrink-0 items-center justify-center rounded-xl border-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-        size === 'xs' ? 'h-[54px] w-[54px]' : 'h-[76px] w-[76px]'
-      } ${
-        disabled
-          ? 'border-white/[0.08] bg-[#090D15] opacity-40 cursor-not-allowed'
-          : ringActive
+      disabled={disabled}
+      data-testid={testId}
+      aria-label={ariaLabel ?? `Tap dice to roll (${mode})`}
+      className={`group relative flex shrink-0 items-center justify-center rounded-xl border-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${padSizeClass} ${
+        disabled ? inactivePadStyle : activePadStyle
       }`}
     >
-      {cube}
+      {cubeContent}
     </button>
   );
 };

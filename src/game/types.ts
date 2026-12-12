@@ -1,223 +1,167 @@
 export type HeroId = 'thor' | 'captain' | 'spider' | 'batman' | 'goku';
 
-export type PowerCategory = 'attack' | 'defense' | 'self' | 'hazard';
+export type GameMode = 'pvp' | 'ai';
 
-export type MoveStance = 'standard' | 'power_dash' | 'precision';
+export type DiceMode = 'standard' | 'dash' | 'precision';
 
-export type GameMode = '2p' | 'ai';
+export type TileCategory = 'self' | 'hazard';
 
-export type AppScreenState = 'title' | 'playing' | 'paused' | 'gameover';
-
-export type TurnPhase =
-  | 'pre_roll'        // Can optionally use an unlocked attack (before rolling!), signature, pick stance, then roll dice
-  | 'animating'       // Hero token hopping along tiles
-  | 'inventory_full'  // Picked up a bonus card when vault (3/3) is full; swap or discard
-  | 'victory';        // Match ended
-
-export type StickerId =
-  | 'stormbreaker'
-  | 'repulsor'
-  | 'kamehameha'
-  | 'timestonestrike'
-  | 'websnare'
-  | 'batarang'
-  | 'vibranium_shield'
-  | 'mirror_dim'
-  | 'nanotech'
-  | 'ultra_instinct'
-  | 'bat_grapple'
-  | 'bifrost'
-  | 'instant_tx'
-  | 'arc_thruster'
-  | 'storm_surge'
-  | 'senzu'
-  | 'websling'
-  | 'kryptonite'
-  | 'timeloop'
-  | 'gravity'
-  | 'symbiote';
+export type TurnPhase = 'idle' | 'victory';
 
 export interface HeroDefinition {
   id: HeroId;
   name: string;
   title: string;
-  universe: 'Marvel' | 'DC' | 'Dragon Ball';
-  image: string;
+  tagline: string;
+  avatar: string;
+  primaryColor: string;
+  secondaryColor: string;
   accentHex: string;
-  accentSoft: string;
+  badgeText: string;
+  maxHp: number;
   passiveName: string;
   passiveDesc: string;
   signatureName: string;
   signatureDesc: string;
-  heroAttacks: string[]; // Ordered XP-tiered attacks unlocked by rolling dice
-}
-
-export interface AttackPower {
-  id: string;
-  name: string;
-  category: 'attack';
-  sticker: StickerId;
-  powerLevel: number;
-  xpCost: number;          // 0 for bonus board cards; >0 for hero XP-charged moves
-  heroId?: HeroId;         // Set for hero-specific moveset attacks
-  damage: number;          // HP damage dealt
-  knockback: number;       // Tiles opponent is pushed back
-  freezeTurns: number;     // 1 = opponent misses next turn
-  stripDefense?: boolean;  // Strips 1 random defense if not fully blocked
-  description: string;
-}
-
-export interface DefensePower {
-  id: string;
-  name: string;
-  category: 'defense';
-  sticker: StickerId;
-  damageReduction: number; // 0.5 = 50%, 0.75 = 75%, 1.0 = 100%
-  blocksKnockback: boolean;
-  blocksFreeze: boolean;
-  reflectsAttack?: boolean; // Reflects 50% damage + knockback/freeze back at attacker
-  healAmount?: number;      // Restores HP on trigger
-  counterLeap?: number;     // Moves defender forward on trigger
-  description: string;
+  /** 4 Hero-specific attacks unlocked by accumulating Power XP */
+  heroAttacks: string[];
 }
 
 export interface SelfPowerUp {
   id: string;
   name: string;
-  category: 'self';
-  sticker: StickerId;
-  moveForward: number;
-  healAmount: number;
-  cleanseFreeze?: boolean;
-  bonusRoll?: boolean;
-  xpGain?: number;
+  shortLabel: string;
+  icon: string;
   description: string;
+  healHp?: number;
+  advanceSpaces?: number;
+  bonusRoll?: boolean;
+  xpBonus?: number;
+  cleanseFreeze?: boolean;
 }
 
-export interface HazardEffect {
+export interface AttackPower {
   id: string;
   name: string;
-  category: 'hazard';
-  sticker: StickerId;
+  shortLabel: string;
+  icon: string;
+  description: string;
   damage: number;
   knockback: number;
-  freezeTurns: number;
+  skipTurn?: boolean;
+  /** Power XP required & spent to cast this hero attack */
+  xpCost: number;
+  /** Owning hero id */
+  heroId: HeroId;
+  /** 1..4 tier indicator */
+  tier: 1 | 2 | 3 | 4;
+}
+
+export interface HazardPower {
+  id: string;
+  name: string;
+  shortLabel: string;
+  icon: string;
   description: string;
+  damage: number;
+  knockback: number;
 }
 
-export type RealmZone = 'metro' | 'tech' | 'asgard' | 'cosmic';
-
-export interface BoardTile {
+export interface SpecialTile {
   tile: number;
-  zone: RealmZone;
-  special?: {
-    category: PowerCategory;
-    powerId: string;
-  };
-}
-
-export interface PlayerStats {
-  rolls: number;
-  damageDealt: number;
-  attacksUsed: number;
-  attacksBlocked: number;
-  powerUpsTriggered: number;
-  healthCollapses: number;
-  xpEarned: number;
+  category: TileCategory;
+  powerId: string;
 }
 
 export interface PlayerState {
-  slot: 0 | 1;
-  name: string;
+  index: 0 | 1;
   heroId: HeroId;
-  isAi: boolean;
-  position: number;           // 1..100
-  hp: number;                 // 0..100
+  name: string;
+  isAI: boolean;
+  tile: number;
+  hp: number;
   maxHp: number;
-  xp: number;                 // 0..100 Power XP charged on every dice roll
+  /** Power XP charged by rolling dice & landing on boost tiles; unlocks hero attacks */
+  xp: number;
   maxXp: number;
-  attacks: string[];          // Bonus board AttackPower IDs, max 3 (0 XP cost)
-  defenses: string[];         // Auto-applied DefensePower IDs, max 3
-  frozenTurns: number;        // If > 0, skips next turn
-  attackCooldownTurns: number; // Turns player must wait before attacking again (2 turns after each attack)
+  /** Remaining turns before player can launch another attack (0 = ready) */
+  attackCooldown: number;
+  skipTurns: number;
   signatureUsed: boolean;
-  spiderSenseReady: boolean;  // Spider-Man passive
-  stats: PlayerStats;
+  damageDealt: number;
+  attacksLanded: number;
+  boostsTriggered: number;
+  collapses: number;
 }
 
-export type AttackSelection =
-  | { source: 'hero'; attackId: string }
-  | { source: 'vault'; vaultIndex: number; attackId: string };
-
-export interface LastAttackOutcome {
-  id: number;
-  attackerSlot: 0 | 1;
-  defenderSlot: 0 | 1;
+export interface AttackSelection {
+  source: 'hero';
   attackId: string;
-  defenseUsedId: string | null;
-  effectiveDamage: number;
-  outcome: 'hit' | 'blocked' | 'dodged' | 'reflected' | 'mitigated' | 'collapse' | 'frozen';
-  fromTile: number;
-  toTile: number;
-  headline: string;
-  subline: string;
-  boardCallout: string;
 }
 
-export interface PendingPickup {
-  playerSlot: 0 | 1;
-  category: 'attack' | 'defense';
-  powerId: string;
-  endTurnAfter: boolean;
-}
-
-export interface ActionBanner {
-  id: number;
-  tone: 'attack' | 'defense' | 'self' | 'hazard' | 'collapse' | 'info' | 'clash';
-  title: string;
-  detail: string;
-  sticker?: StickerId;
-}
-
-export interface CombatLogEntry {
-  id: number;
+export interface BattleLogEntry {
+  id: string;
   turn: number;
-  tone: ActionBanner['tone'];
+  actorIndex: 0 | 1;
+  type: 'move' | 'boost' | 'attack' | 'hazard' | 'collapse' | 'signature' | 'system';
   message: string;
 }
 
-export interface AttackPreview {
-  attack: AttackPower;
-  source: 'hero' | 'vault';
-  xpCost: number;
-  effectiveDamage: number;
-  currentTargetPos: number;
-  projectedTargetPos: number;
-  projectedTargetHp: number;
-  triggersCollapse: boolean;
-  collapsePos: number | null;
-  landingTileSpecial: BoardTile['special'] | null;
-  landingWarning: string | null;
-  landingAdvantage: string | null;
-  defenderDefenseCount: number;
+export interface LastAttackOutcome {
+  id: number;
+  attackerIndex: 0 | 1;
+  defenderIndex: 0 | 1;
+  attackId: string;
+  outcome: 'hit' | 'collapse' | 'frozen';
+  damageDealt: number;
+  knockbackApplied: number;
+  defenderStartTile: number;
+  defenderEndTile: number;
+  headline: string;
+  detail: string;
 }
 
 export interface MatchState {
   mode: GameMode;
   diceModesEnabled: boolean;
   turnNumber: number;
-  activeSlot: 0 | 1;
+  activePlayerIndex: 0 | 1;
   phase: TurnPhase;
   players: [PlayerState, PlayerState];
-  lastRoll: number | null;
-  lastXpGain: number | null;
-  lastStance: MoveStance;
-  hasAttackedThisTurn: boolean;
-  bonusRollPending: boolean;
+  selectedDiceMode: DiceMode;
+  lastRoll: {
+    raw: number;
+    effective: number;
+    mode: DiceMode;
+    playerIndex: 0 | 1;
+    bonusRollGranted: boolean;
+  } | null;
+  lastEventBanner: {
+    title: string;
+    detail: string;
+    tone: 'neutral' | 'boost' | 'attack' | 'hazard' | 'collapse' | 'victory';
+    id: number;
+  } | null;
   lastAttackOutcome: LastAttackOutcome | null;
-  pendingPickup: PendingPickup | null;
-  winnerSlot: 0 | 1 | null;
-  banner: ActionBanner | null;
-  log: CombatLogEntry[];
-  nextEventId: number;
+  winnerIndex: 0 | 1 | null;
+  logs: BattleLogEntry[];
+}
+
+export interface AttackPreview {
+  attack: AttackPower;
+  attackerIndex: 0 | 1;
+  defenderIndex: 0 | 1;
+  xpCost: number;
+  projectedDamage: number;
+  projectedKnockback: number;
+  defenderStartTile: number;
+  defenderEndTile: number;
+  defenderStartHp: number;
+  defenderEndHp: number;
+  willCollapse: boolean;
+  collapseTile: number | null;
+  landingTileCategory: TileCategory | null;
+  landingTileName: string | null;
+  warningText: string | null;
+  advantageText: string | null;
 }

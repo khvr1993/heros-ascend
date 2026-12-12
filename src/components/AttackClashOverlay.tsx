@@ -1,200 +1,161 @@
 import React from 'react';
 import { HEROES } from '../game/catalog';
-import { HeroId, StickerId } from '../game/types';
-import { PowerSticker } from './PowerStickers';
+import { HeroId } from '../game/types';
 
-export type ClashOutcomeKind = 'hit' | 'blocked' | 'reflected' | 'dodged' | 'collapse' | 'clash';
-
-export interface AttackClashFX {
+export interface AttackClashVisual {
   id: number;
-  attackerSlot: 0 | 1;
-  defenderSlot: 0 | 1;
   attackerHeroId: HeroId;
   defenderHeroId: HeroId;
-  fromTile: number;
-  toTile: number;
-  powerName: string;
-  attackSticker: StickerId;
-  defenseSticker?: StickerId;
-  outcome: ClashOutcomeKind;
+  attackName: string;
+  attackIcon: string;
+  outcome: 'hit' | 'collapse' | 'frozen' | 'clash';
   headline: string;
-  subline: string;
-  boardCallout: string;
-  beamColor: string;
+  detail: string;
+  damageDealt: number;
+  knockbackApplied: number;
+  defenderStartTile: number;
+  defenderEndTile: number;
 }
 
 interface AttackClashOverlayProps {
-  fx: AttackClashFX | null;
-  onDismiss: () => void;
+  clash: AttackClashVisual | null;
 }
 
-const OUTCOME_RING: Record<ClashOutcomeKind, string> = {
-  hit: 'border-red-500/70 shadow-[0_20px_60px_rgba(239,68,68,0.28)]',
-  collapse: 'border-amber-400/80 shadow-[0_20px_60px_rgba(245,158,11,0.34)]',
-  blocked: 'border-sky-400/70 shadow-[0_20px_60px_rgba(56,189,248,0.28)]',
-  reflected: 'border-indigo-400/75 shadow-[0_20px_60px_rgba(129,140,248,0.32)]',
-  dodged: 'border-emerald-400/70 shadow-[0_20px_60px_rgba(52,211,153,0.28)]',
-  clash: 'border-amber-400/70 shadow-[0_20px_60px_rgba(245,158,11,0.28)]',
-};
+export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash }) => {
+  if (!clash) return null;
 
-const OUTCOME_ACCENT_TEXT: Record<ClashOutcomeKind, string> = {
-  hit: 'text-red-300',
-  collapse: 'text-amber-300',
-  blocked: 'text-sky-300',
-  reflected: 'text-indigo-300',
-  dodged: 'text-emerald-300',
-  clash: 'text-amber-300',
-};
+  const attacker = HEROES[clash.attackerHeroId];
+  const defender = HEROES[clash.defenderHeroId];
 
-const IMPACT_WORD: Record<ClashOutcomeKind, string> = {
-  hit: 'DIRECT HIT!',
-  collapse: '50% COLLAPSE!',
-  blocked: 'BLOCKED!',
-  reflected: 'REFLECTED!',
-  dodged: 'DODGED!',
-  clash: 'HERO CLASH!',
-};
+  const isCollapse = clash.outcome === 'collapse';
+  const isFrozen = clash.outcome === 'frozen';
 
-export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ fx, onDismiss }) => {
-  if (!fx) return null;
+  const burstText = isCollapse
+    ? 'COLLAPSE!'
+    : isFrozen
+    ? 'STUNNED!'
+    : clash.outcome === 'clash'
+    ? 'CLASH!'
+    : 'BAM!';
 
-  const attackerHero = HEROES[fx.attackerHeroId];
-  const defenderHero = HEROES[fx.defenderHeroId];
-  const isReflected = fx.outcome === 'reflected';
-  const isBlocked = fx.outcome === 'blocked';
-  const isDodged = fx.outcome === 'dodged';
-  const isHit = fx.outcome === 'hit' || fx.outcome === 'collapse' || fx.outcome === 'clash';
+  const burstStyle = isCollapse
+    ? 'from-red-500 via-orange-500 to-yellow-300 text-slate-950 border-white'
+    : isFrozen
+    ? 'from-cyan-300 via-sky-400 to-blue-600 text-slate-950 border-cyan-100'
+    : 'from-rose-500 via-orange-500 to-amber-300 text-slate-950 border-white';
+
+  const tileChanged = clash.defenderStartTile !== clash.defenderEndTile;
 
   return (
     <div
+      key={clash.id}
+      className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4"
       data-testid="attack-clash-overlay"
-      role="status"
-      aria-live="assertive"
-      onClick={onDismiss}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 cursor-pointer"
     >
-      <div
-        className={`animate-clash-enter relative w-full max-w-[600px] overflow-hidden rounded-2xl border-2 bg-[#0D1320] px-5 py-5 ${OUTCOME_RING[fx.outcome]}`}
-      >
-        {/* Dynamic Comic Speed-Lines Backdrop SVG */}
-        <svg
-          viewBox="0 0 600 220"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-25"
-        >
-          <defs>
-            <linearGradient id="clashBeamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={fx.beamColor} stopOpacity="0.1" />
-              <stop offset="50%" stopColor={fx.beamColor} stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.85" />
-            </linearGradient>
-          </defs>
-          <line x1="0" y1="32" x2="600" y2="32" stroke={fx.beamColor} strokeWidth="1" strokeDasharray="18 28" />
-          <line x1="0" y1="76" x2="600" y2="76" stroke="#FFFFFF" strokeWidth="1.2" strokeDasharray="34 22" />
-          <line x1="0" y1="146" x2="600" y2="146" stroke="#FFFFFF" strokeWidth="1.2" strokeDasharray="24 30" />
-          <line x1="0" y1="188" x2="600" y2="188" stroke={fx.beamColor} strokeWidth="1" strokeDasharray="14 26" />
-          {/* Energy beam connecting attacker -> defender */}
-          <rect x="135" y="96" width="330" height="14" rx="7" fill="url(#clashBeamGrad)" />
-        </svg>
+      {/* Dramatic Radial Backdrop */}
+      <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[4px] animate-fade-in" />
 
-        {/* Top Headline */}
-        <div className="relative z-10 text-center">
-          <div className={`font-display text-sm font-bold tracking-[0.18em] ${OUTCOME_ACCENT_TEXT[fx.outcome]}`}>
-            {IMPACT_WORD[fx.outcome]}
+      {/* Center Action Panel */}
+      <div className="relative z-10 w-full max-w-2xl rounded-3xl border-2 border-amber-300/60 bg-gradient-to-b from-slate-900/95 via-[#0b1328]/98 to-slate-950/98 p-4 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.9)] overflow-hidden">
+        {/* Speedline Burst Glow */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-25"
+          style={{
+            background: `radial-gradient(circle at 50% 45%, ${attacker.accentHex}, transparent 68%)`,
+          }}
+        />
+
+        {/* Top Announcement Pill */}
+        <div className="relative z-10 text-center mb-3 sm:mb-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/60 border border-white/20 text-[11px] sm:text-xs font-black uppercase tracking-widest text-amber-200">
+            <span>{clash.attackIcon}</span>
+            <span>{clash.attackName}</span>
           </div>
-          <h3 className="font-display mt-0.5 text-3xl font-extrabold leading-none tracking-wide text-white sm:text-4xl">
-            {fx.headline}
-          </h3>
         </div>
 
-        {/* Hero vs Hero Animated Stage */}
-        <div className="relative z-10 mt-4 grid grid-cols-[120px_1fr_120px] items-center gap-2 sm:grid-cols-[144px_1fr_144px]">
-          {/* Left: Attacker Figurine Lunging */}
-          <div
-            className={`flex flex-col items-center ${
-              isReflected ? 'animate-defender-hit' : 'animate-attacker-lunge'
-            }`}
-          >
-            <div className="relative h-24 w-24 overflow-hidden rounded-xl border-2 border-amber-400/80 bg-[#080B12] shadow-xl sm:h-28 sm:w-28">
+        {/* Face-Off Stage */}
+        <div className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-5">
+          {/* Attacker Lunge */}
+          <div className="flex flex-col items-center animate-attacker-lunge">
+            <div
+              className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-2xl p-1 shadow-2xl"
+              style={{
+                background: `linear-gradient(135deg, ${attacker.accentHex}, #ffffff)`,
+                boxShadow: `0 0 32px ${attacker.accentHex}`,
+              }}
+            >
               <img
-                src={attackerHero.image}
-                alt={attackerHero.name}
-                referrerPolicy="no-referrer"
-                className="h-full w-full scale-110 object-cover object-top"
+                src={attacker.avatar}
+                alt={attacker.name}
+                draggable={false}
+                className="w-full h-full object-cover rounded-xl"
               />
+              <span className="absolute -top-2.5 -left-2.5 w-9 h-9 rounded-xl bg-slate-950 border-2 border-amber-300 flex items-center justify-center text-xl shadow-lg">
+                {clash.attackIcon}
+              </span>
             </div>
-            <span className="font-display mt-1.5 text-lg font-extrabold tracking-wide text-amber-300">
-              {attackerHero.name}
+            <span className="mt-2 text-xs sm:text-sm font-black text-white uppercase tracking-wide">
+              {attacker.name}
             </span>
           </div>
 
-          {/* Center: Animated Flying Power Projectile & Impact Burst */}
-          <div className="relative flex h-28 flex-col items-center justify-center">
-            {/* Energy streak */}
+          {/* Center Comic Impact Burst */}
+          <div className="flex flex-col items-center justify-center">
             <div
-              className="h-2 w-full rounded-full opacity-90"
-              style={{
-                background: `linear-gradient(90deg, transparent, ${fx.beamColor}, #FFFFFF, ${fx.beamColor}, transparent)`,
-              }}
-            />
-
-            {/* Animated Power Sticker flying across */}
-            <div
-              className={`absolute ${
-                isReflected ? 'animate-projectile-reflect' : 'animate-projectile-fly'
-              }`}
+              className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl border-2 bg-gradient-to-r font-display text-base sm:text-2xl font-black tracking-wider uppercase shadow-[0_0_30px_rgba(255,255,255,0.45)] animate-clash-pop ${burstStyle}`}
             >
-              <PowerSticker
-                id={fx.attackSticker}
-                className="h-14 w-14 drop-shadow-[0_0_16px_rgba(255,255,255,0.65)]"
-              />
+              {burstText}
             </div>
-
-            {/* Comic Impact Starburst / Defense Emblem */}
-            <div className="mt-8 text-center">
-              <div className="font-mono-num text-sm font-bold text-white drop-shadow">
-                {fx.boardCallout}
-              </div>
-              <div className="text-[11px] font-semibold text-slate-300">{fx.powerName}</div>
-            </div>
-          </div>
-
-          {/* Right: Defender Figurine Reacting */}
-          <div
-            className={`relative flex flex-col items-center ${
-              isHit ? 'animate-defender-hit' : isDodged ? 'animate-defender-dodge' : ''
-            }`}
-          >
-            <div className="relative h-24 w-24 overflow-hidden rounded-xl border-2 border-sky-400/75 bg-[#080B12] shadow-xl sm:h-28 sm:w-28">
-              <img
-                src={defenderHero.image}
-                alt={defenderHero.name}
-                referrerPolicy="no-referrer"
-                className="h-full w-full scale-110 object-cover object-top"
-              />
-              {isHit && (
-                <div className="pointer-events-none absolute inset-0 bg-red-500/25 mix-blend-screen" />
-              )}
-            </div>
-
-            {/* Protective Shield / Reflector Overlay when blocked or reflected */}
-            {(isBlocked || isReflected) && fx.defenseSticker && (
-              <div className="animate-shield-dome pointer-events-none absolute -left-3 top-3 flex h-20 w-20 items-center justify-center rounded-full border-2 border-sky-300 bg-sky-500/25 shadow-[0_0_24px_rgba(56,189,248,0.65)]">
-                <PowerSticker id={fx.defenseSticker} className="h-12 w-12" />
+            {clash.damageDealt > 0 && (
+              <div className="mt-2 px-2.5 py-0.5 rounded-full bg-rose-600/90 border border-rose-300/60 text-white text-xs sm:text-sm font-black shadow-lg">
+                -{clash.damageDealt} HP
               </div>
             )}
+            {tileChanged && (
+              <div className="mt-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-300/60 text-amber-200 text-[11px] sm:text-xs font-black">
+                Tile {clash.defenderStartTile} → Tile {clash.defenderEndTile}
+              </div>
+            )}
+          </div>
 
-            <span className="font-display mt-1.5 text-lg font-extrabold tracking-wide text-sky-300">
-              {defenderHero.name}
+          {/* Defender Recoil */}
+          <div className="flex flex-col items-center animate-defender-recoil">
+            <div
+              className={`relative w-24 h-24 sm:w-32 sm:h-32 rounded-2xl p-1 shadow-2xl ${
+                isCollapse ? 'ring-4 ring-red-500' : ''
+              }`}
+              style={{
+                background: `linear-gradient(135deg, ${defender.accentHex}, #0f172a)`,
+              }}
+            >
+              <img
+                src={defender.avatar}
+                alt={defender.name}
+                draggable={false}
+                className="w-full h-full object-cover rounded-xl"
+              />
+              {isFrozen && (
+                <span className="absolute -top-2.5 -right-2.5 w-9 h-9 rounded-xl bg-cyan-950 border-2 border-cyan-300 flex items-center justify-center text-xl shadow-lg">
+                  ❄️
+                </span>
+              )}
+              {isCollapse && (
+                <span className="absolute -top-2.5 -right-2.5 w-9 h-9 rounded-xl bg-red-950 border-2 border-red-400 flex items-center justify-center text-xl shadow-lg">
+                  💀
+                </span>
+              )}
+            </div>
+            <span className="mt-2 text-xs sm:text-sm font-black text-white uppercase tracking-wide">
+              {defender.name}
             </span>
           </div>
         </div>
 
-        {/* Bottom Result Detail */}
-        <p className="relative z-10 mt-3 border-t border-white/10 pt-2.5 text-center text-xs font-medium text-slate-200">
-          {fx.subline}
-        </p>
+        {/* Bottom Outcome Strip */}
+        <div className="relative z-10 mt-4 pt-3 border-t border-white/10 text-center">
+          <div className="text-sm sm:text-base font-black text-white">{clash.headline}</div>
+          <p className="text-xs sm:text-sm text-slate-300 mt-0.5">{clash.detail}</p>
+        </div>
       </div>
     </div>
   );
