@@ -5,6 +5,7 @@ import {
   activateHeroSignature,
   applyHealthCollapse,
   calculateRollXpGain,
+  chooseAiStance,
   createInitialMatch,
   getTileCoordinates,
   initiateAttack,
@@ -134,4 +135,18 @@ test('Reaching Tile 100 via dice roll or Hero Signature triggers victory state',
   const winBySig = activateHeroSignature(match);
   assert.equal(winBySig.phase, 'victory');
   assert.equal(winBySig.winnerSlot, 0);
+});
+
+test('Extra dice modes (Power Dash +2 & Precision Step 1-3) default to OFF and restrict AI to standard rolls', () => {
+  const classic = createInitialMatch('thor', 'goku', 'ai');
+  assert.equal(classic.diceModesEnabled, false);
+  classic.activeSlot = 1;
+  classic.players[1].position = 95;
+  assert.equal(chooseAiStance(classic), 'standard');
+
+  const advanced = createInitialMatch('thor', 'goku', 'ai', true);
+  assert.equal(advanced.diceModesEnabled, true);
+  advanced.activeSlot = 1;
+  advanced.players[1].position = 95;
+  assert.equal(chooseAiStance(advanced), 'power_dash');
 });

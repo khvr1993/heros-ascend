@@ -95,10 +95,12 @@ function makePlayer(slot: 0 | 1, heroId: HeroId, isAi: boolean): PlayerState {
 export function createInitialMatch(
   p1HeroId: HeroId,
   p2HeroId: HeroId,
-  mode: GameMode
+  mode: GameMode,
+  diceModesEnabled = false
 ): MatchState {
   return {
     mode,
+    diceModesEnabled,
     turnNumber: 1,
     activeSlot: 0,
     phase: 'pre_roll',
@@ -1187,6 +1189,7 @@ export function chooseAiAttackSelection(state: MatchState): AttackSelection | nu
 }
 
 export function chooseAiStance(state: MatchState): MoveStance {
+  if (!state.diceModesEnabled) return 'standard';
   const ai = state.players[state.activeSlot];
   if (ai.position >= 92 && ai.hp > 25) return 'power_dash';
 

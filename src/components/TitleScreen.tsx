@@ -8,9 +8,11 @@ interface TitleScreenProps {
   p1Hero: HeroId;
   p2Hero: HeroId;
   mode: GameMode;
+  diceModesEnabled: boolean;
   onSelectP1: (hero: HeroId) => void;
   onSelectP2: (hero: HeroId) => void;
   onSelectMode: (mode: GameMode) => void;
+  onToggleDiceModes: (enabled: boolean) => void;
   onStart: () => void;
   onOpenCodex: () => void;
 }
@@ -19,9 +21,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   p1Hero,
   p2Hero,
   mode,
+  diceModesEnabled,
   onSelectP1,
   onSelectP2,
   onSelectMode,
+  onToggleDiceModes,
   onStart,
   onOpenCodex,
 }) => {
@@ -94,6 +98,48 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 1 Player vs AI
               </button>
             </div>
+
+            {/* Optional Extra Dice Modes Toggle (Off by default for simple 1–6 play) */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={diceModesEnabled}
+              data-testid="toggle-dice-modes"
+              onClick={() => onToggleDiceModes(!diceModesEnabled)}
+              className={`flex w-full max-w-md items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                diceModesEnabled
+                  ? 'border-amber-400/60 bg-amber-500/12'
+                  : 'border-white/10 bg-[#111826] hover:border-white/25'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
+                  <span>Extra Dice Modes</span>
+                  <span
+                    className={`font-mono-num text-[10px] font-extrabold ${
+                      diceModesEnabled ? 'text-amber-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {diceModesEnabled ? 'ON · Dash +2 & Step 1–3' : 'OFF · Classic 1–6'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                  Adds Power Dash (+2 tiles, -10 HP) &amp; Precision Step (1–3). Keep off for simpler classic rolls.
+                </p>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  diceModesEnabled ? 'bg-amber-400' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 shadow transition-transform ${
+                    diceModesEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </span>
+            </button>
 
             {/* Primary CTA + Secondary Codex Button */}
             <div className="flex flex-wrap items-center gap-3 pt-1">

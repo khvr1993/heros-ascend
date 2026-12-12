@@ -7,10 +7,116 @@ class SoundEngine {
 
   public setMuted(value: boolean) {
     this.muted = value;
+    if (value) {
+      this.stopVoiceover();
+    }
   }
 
   public isMuted() {
     return this.muted;
+  }
+
+  public stopVoiceover() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore speech synthesis cancellation errors
+      }
+    }
+  }
+
+  private pickVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return null;
+      return (
+        voices.find((v) => /^en[-_](US|GB)/i.test(v.lang) && /Google|Samantha|Daniel|Alex|Natural/i.test(v.name)) ||
+        voices.find((v) => /^en/i.test(v.lang)) ||
+        voices[0]
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  public speakVoiceover(text: string, heroId?: HeroId) {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = this.pickVoice();
+      if (voice) utterance.voice = voice;
+      utterance.lang = 'en-US';
+      utterance.volume = 0.95;
+
+      // Subtle hero-flavored vocal cadence & pitch
+      switch (heroId) {
+        case 'batman':
+          utterance.pitch = 0.78;
+          utterance.rate = 0.98;
+          break;
+        case 'thor':
+          utterance.pitch = 0.88;
+          utterance.rate = 1.04;
+          break;
+        case 'captain':
+          utterance.pitch = 0.96;
+          utterance.rate = 1.05;
+          break;
+        case 'spider':
+          utterance.pitch = 1.14;
+          utterance.rate = 1.1;
+          break;
+        case 'goku':
+          utterance.pitch = 1.12;
+          utterance.rate = 1.12;
+          break;
+        default:
+          utterance.pitch = 1.0;
+          utterance.rate = 1.05;
+      }
+
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // ignore speech synthesis runtime issues on restricted browsers
+    }
+  }
+
+  public announceAttack(params: {
+    attackerName: string;
+    attackerHeroId: HeroId;
+    attackName: string;
+    outcome: 'hit' | 'blocked' | 'mitigated' | 'reflected' | 'dodged' | 'collapse' | 'frozen';
+    defenseName?: string | null;
+  }) {
+    const { attackerName, attackerHeroId, attackName, outcome, defenseName } = params;
+    let line = `${attackerName} attacks with ${attackName}!`;
+    if (outcome === 'blocked' && defenseName) {
+      line += ` Blocked by ${defenseName}!`;
+    } else if (outcome === 'mitigated' && defenseName) {
+      line += ` Cushioned by ${defenseName}!`;
+    } else if (outcome === 'reflected' && defenseName) {
+      line += ` Reflected by ${defenseName}!`;
+    } else if (outcome === 'dodged' && defenseName) {
+      line += ` Dodged by ${defenseName}!`;
+    } else if (outcome === 'frozen') {
+      line += ` Target frozen for one turn!`;
+    } else if (outcome === 'collapse') {
+      line += ` Health collapse!`;
+    }
+    this.speakVoiceover(line, attackerHeroId);
+  }
+
+  public announceSignature(heroName: string, heroId: HeroId, signatureName: string) {
+    this.speakVoiceover(`${heroName} activates ${signatureName}!`, heroId);
+  }
+
+  public announceClash(attackerName: string, attackerHeroId: HeroId, defenderName: string) {
+    this.speakVoiceover(`${attackerName} clashes into ${defenderName}!`, attackerHeroId);
   }
 
   private getContext(): AudioContext | null {

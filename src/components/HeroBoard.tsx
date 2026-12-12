@@ -40,18 +40,27 @@ const CATEGORY_TEXT: Record<NonNullable<BoardTile['special']>['category'], strin
   hazard: 'text-fuchsia-300',
 };
 
-function getTileShortLabel(tile: BoardTile): string | null {
+function getTileShortLabel(tile: BoardTile): { desktop: string; mobile: string } | null {
   if (!tile.special) return null;
   const details = getPowerDetails(tile.special);
   if (!details) return null;
   if (details.category === 'self') {
-    if (details.moveForward > 0) return `+${details.moveForward}`;
-    return `+${details.healAmount}HP`;
+    if (details.moveForward > 0) {
+      const lbl = `+${details.moveForward}`;
+      return { desktop: lbl, mobile: lbl };
+    }
+    return { desktop: `+${details.healAmount}HP`, mobile: `+${details.healAmount}` };
   }
-  if (details.category === 'attack') return `ATK ${details.powerLevel}`;
-  if (details.category === 'defense') return 'DEF';
+  if (details.category === 'attack') {
+    return { desktop: `ATK ${details.powerLevel}`, mobile: `${details.powerLevel}` };
+  }
+  if (details.category === 'defense') return { desktop: 'DEF', mobile: 'DEF' };
   if (details.category === 'hazard') {
-    return details.knockback > 0 ? `-${details.knockback}` : `-${details.damage}HP`;
+    if (details.knockback > 0) {
+      const lbl = `-${details.knockback}`;
+      return { desktop: lbl, mobile: lbl };
+    }
+    return { desktop: `-${details.damage}HP`, mobile: `-${details.damage}` };
   }
   return null;
 }
@@ -98,10 +107,10 @@ const FigurineToken: React.FC<FigurineTokenProps> = ({
     }
   }, [tilePos]);
 
-  const offsetX = sharedTile ? (isP2 ? 17 : -17) : 0;
-  const offsetY = sharedTile ? (isP2 ? 5 : -4) : 0;
+  const offsetX = sharedTile ? (isP2 ? 13 : -13) : 0;
+  const offsetY = sharedTile ? (isP2 ? 4 : -3) : 0;
   const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
-  const tokenScale = isActive ? 1.07 : 0.96;
+  const tokenScale = isActive ? 1.05 : 0.94;
 
   const rimColor = isImpacted
     ? '#EF4444'
@@ -177,7 +186,7 @@ const FigurineToken: React.FC<FigurineTokenProps> = ({
           className={`relative z-10 ${standeeHopClass}`}
         >
           <div
-            className="hero-standee-card relative h-[48px] w-[38px] sm:h-[64px] sm:w-[50px]"
+            className="hero-standee-card relative h-[42px] w-[33px] sm:h-[64px] sm:w-[50px]"
             style={{
               transform: `rotateX(-11deg) rotateY(${sideTiltY}deg) translateY(${
                 isActive ? '-3px' : '0px'
@@ -301,9 +310,9 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
   }, [clashFx]);
 
   return (
-    <div className="flex flex-col gap-2">
-      {/* Compact Board Legend & Hover Inspector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
+    <div className="flex w-full min-h-0 flex-1 flex-col items-center justify-center gap-1.5 lg:justify-start lg:gap-2">
+      {/* Desktop Board Legend & Hover Inspector Bar (hidden on mobile to keep full game single-screen!) */}
+      <div className="hidden lg:flex w-full max-w-[650px] shrink-0 flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
         <div className="flex items-center gap-3">
           <span className="text-emerald-300 font-medium">Self-Boost</span>
           <span aria-hidden="true">·</span>
@@ -337,11 +346,29 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
         </div>
       </div>
 
-      {/* Beveled 3D-Feel Tabletop Board Pedestal */}
+      {/* Auto-Fit 3D-Feel Tabletop Board Pedestal: Always fits inside 100dvh on Phone, Portrait Tablet & Landscape Tablet with ZERO scroll */}
       <div
         data-testid="hero-board"
-        className="relative aspect-square w-full max-w-[650px] mx-auto rounded-xl border border-slate-700/80 bg-[#0C111C] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.65),0_4px_0_#05070B]"
+        className="relative aspect-square w-full max-w-[min(100%,calc(100dvh-295px))] md:max-w-[min(650px,calc(100dvh-275px))] lg:max-w-[min(650px,calc(100dvh-118px))] mx-auto rounded-xl border border-slate-700/80 bg-[#0C111C] p-1 sm:p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.65),0_4px_0_#05070B]"
       >
+        {/* Mobile Tap-to-Inspect Floating Tile Tooltip (zero permanent height) */}
+        {hoveredTile && hoveredPower && (
+          <button
+            type="button"
+            onClick={() => setHoveredTileNum(null)}
+            className="lg:hidden absolute top-2 left-1/2 z-45 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-lg border border-white/20 bg-[#0B101B]/95 px-2.5 py-1.5 text-left text-[11px] shadow-xl backdrop-blur-sm"
+          >
+            <PowerSticker id={hoveredPower.sticker} className="h-5 w-5 shrink-0" />
+            <span className="truncate text-slate-200">
+              <strong className="text-white">T{hoveredTile.tile}</strong>{' '}
+              <span className={CATEGORY_TEXT[hoveredTile.special!.category]}>
+                {hoveredPower.name}
+              </span>
+              {' — '}
+              <span className="text-slate-400">{hoveredPower.description}</span>
+            </span>
+          </button>
+        )}
         <div className="relative grid h-full w-full grid-cols-10 grid-rows-10 gap-[2px] overflow-hidden rounded-lg bg-[#080C14]">
           {visualTiles.map((tileNum) => {
             const tile = BOARD_TILES[tileNum - 1];
@@ -360,6 +387,9 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
               <button
                 key={tileNum}
                 type="button"
+                onClick={() =>
+                  setHoveredTileNum((curr) => (curr === tileNum ? null : tileNum))
+                }
                 onMouseEnter={() => setHoveredTileNum(tileNum)}
                 onMouseLeave={() => setHoveredTileNum(null)}
                 onFocus={() => setHoveredTileNum(tileNum)}
@@ -368,7 +398,7 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                     ? `Tile ${tileNum}, ${power.name}: ${power.description}`
                     : `Tile ${tileNum}, ${ZONE_LABELS[tile.zone].name}`
                 }
-                className={`group relative flex flex-col items-center justify-between overflow-hidden rounded-[4px] border p-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`group relative flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[4px] border p-[1px] sm:p-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   isSummit
                     ? 'border-amber-400/80 bg-amber-500/20'
                     : isStart
@@ -387,9 +417,9 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                 }`}
               >
                 {/* Top row: Tile number + subtle path arrow */}
-                <div className="flex w-full items-center justify-between px-0.5 leading-none">
+                <div className="flex w-full shrink-0 items-center justify-between px-0.5 leading-none">
                   <span
-                    className={`font-mono-num text-[9px] sm:text-[10px] font-bold ${
+                    className={`font-mono-num text-[7.5px] sm:text-[9.5px] font-bold leading-none ${
                       isSummit
                         ? 'text-amber-300'
                         : tile.special
@@ -400,17 +430,17 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                     {tileNum}
                   </span>
                   {arrow && !tile.special && !isSummit && (
-                    <span className="text-[8px] text-slate-600 select-none" aria-hidden="true">
+                    <span className="hidden xl:inline text-[8px] text-slate-600 select-none" aria-hidden="true">
                       {arrow === 'right' ? '›' : arrow === 'left' ? '‹' : '⌃'}
                     </span>
                   )}
                   {isSummit && (
-                    <span className="font-display text-[9px] font-bold tracking-wide text-amber-300">
+                    <span className="hidden xl:inline font-display text-[9px] font-bold tracking-wide text-amber-300">
                       WIN
                     </span>
                   )}
                   {isStart && (
-                    <span className="font-display text-[9px] font-bold tracking-wide text-slate-300">
+                    <span className="hidden xl:inline font-display text-[9px] font-bold tracking-wide text-slate-300">
                       GO
                     </span>
                   )}
@@ -418,22 +448,23 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
 
                 {/* Center SVG Power Sticker */}
                 {power && (
-                  <div className="flex flex-1 items-center justify-center">
+                  <div className="flex min-h-0 flex-1 items-center justify-center">
                     <PowerSticker
                       id={power.sticker}
-                      className="h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)] transition-transform duration-150 group-hover:scale-110"
+                      className="h-3.5 w-3.5 sm:h-5 sm:w-5 lg:h-4 lg:w-4 xl:h-6 xl:w-6 drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)] transition-transform duration-150 group-hover:scale-110"
                     />
                   </div>
                 )}
 
-                {/* Bottom micro-value clue (never hue-only) */}
+                {/* Bottom micro-value clue (zero clipping on mobile and iPad landscape!) */}
                 {shortLabel && tile.special && (
                   <span
-                    className={`font-mono-num w-full truncate text-center text-[8px] sm:text-[9px] font-bold leading-none ${
+                    className={`font-mono-num w-full shrink-0 truncate text-center text-[7px] sm:text-[8.5px] lg:text-[7.5px] xl:text-[9px] font-bold leading-none ${
                       CATEGORY_TEXT[tile.special.category]
                     }`}
                   >
-                    {shortLabel}
+                    <span className="xl:hidden">{shortLabel.mobile}</span>
+                    <span className="hidden xl:inline">{shortLabel.desktop}</span>
                   </span>
                 )}
 

@@ -26,6 +26,7 @@ import { AttackClashFX, AttackClashOverlay, ClashOutcomeKind } from './component
 import { DiceThrowFX, DiceThrowOverlay } from './components/DiceThrowOverlay';
 import { HeroBoard } from './components/HeroBoard';
 import { HeroInspectorModal } from './components/HeroInspectorModal';
+import { MobilePowerDrawer } from './components/MobilePowerDrawer';
 import { CodexModal, InventorySwapModal, PauseModal, VictoryModal } from './components/Modals';
 import { PlayerDock } from './components/PlayerDock';
 import { PowerSticker } from './components/PowerStickers';
@@ -67,6 +68,7 @@ interface SavedPrefs {
   p1Hero: HeroId;
   p2Hero: HeroId;
   mode: GameMode;
+  diceModesEnabled: boolean;
 }
 
 function loadSavedPrefs(): SavedPrefs {
@@ -79,13 +81,14 @@ function loadSavedPrefs(): SavedPrefs {
           p1Hero: parsed.p1Hero in HEROES ? parsed.p1Hero : 'thor',
           p2Hero: parsed.p2Hero in HEROES ? parsed.p2Hero : 'goku',
           mode: parsed.mode === 'ai' ? 'ai' : '2p',
+          diceModesEnabled: parsed.diceModesEnabled === true,
         };
       }
     }
   } catch {
     // ignore storage errors
   }
-  return { p1Hero: 'thor', p2Hero: 'goku', mode: '2p' };
+  return { p1Hero: 'thor', p2Hero: 'goku', mode: '2p', diceModesEnabled: false };
 }
 
 export default function App() {
@@ -101,10 +104,18 @@ export default function App() {
   const [p1Hero, setP1Hero] = useState<HeroId>(initialPrefs.p1Hero);
   const [p2Hero, setP2Hero] = useState<HeroId>(initialPrefs.p2Hero);
   const [mode, setMode] = useState<GameMode>(initialPrefs.mode);
+  const [diceModesEnabled, setDiceModesEnabled] = useState<boolean>(
+    initialPrefs.diceModesEnabled
+  );
 
   const [screen, setScreen] = useState<AppScreenState>(autoStart ? 'playing' : 'title');
   const [match, setMatch] = useState<MatchState>(() =>
-    createInitialMatch(initialPrefs.p1Hero, initialPrefs.p2Hero, initialPrefs.mode)
+    createInitialMatch(
+      initialPrefs.p1Hero,
+      initialPrefs.p2Hero,
+      initialPrefs.mode,
+      initialPrefs.diceModesEnabled
+    )
   );
   const [displayPositions, setDisplayPositions] = useState<[number, number]>([1, 1]);
   const [stance, setStance] = useState<MoveStance>('standard');
@@ -116,6 +127,10 @@ export default function App() {
   const [selectedAttack, setSelectedAttack] = useState<AttackSelection | null>(null);
   const [hoveredAttack, setHoveredAttack] = useState<AttackSelection | null>(null);
   const [inspectedSlot, setInspectedSlot] = useState<0 | 1 | null>(null);
+  const [mobileDrawer, setMobileDrawer] = useState<{
+    slot: 0 | 1;
+    tab: 'attacks' | 'defenses';
+  } | null>(null);
   const [impactSlot, setImpactSlot] = useState<0 | 1 | null>(null);
   const [clashFx, setClashFx] = useState<AttackClashFX | null>(null);
   const [diceThrowFx, setDiceThrowFx] = useState<DiceThrowFX | null>(null);
@@ -147,11 +162,14 @@ export default function App() {
   // Persist user hero/mode preferences locally
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ p1Hero, p2Hero, mode }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ p1Hero, p2Hero, mode, diceModesEnabled })
+      );
     } catch {
       // ignore
     }
-  }, [p1Hero, p2Hero, mode]);
+  }, [p1Hero, p2Hero, mode, diceModesEnabled]);
 
   // Sync game state to document.body.dataset.state
   useEffect(() => {
@@ -189,15 +207,22 @@ export default function App() {
   );
 
   const startNewMatch = useCallback(
-    (nextP1 = p1Hero, nextP2 = p2Hero, nextMode = mode) => {
+    (
+      nextP1 = p1Hero,
+      nextP2 = p2Hero,
+      nextMode = mode,
+      nextDiceModes = diceModesEnabled
+    ) => {
       clearAllTimers();
-      const fresh = createInitialMatch(nextP1, nextP2, nextMode);
+      soundEngine.stopVoiceover();
+      const fresh = createInitialMatch(nextP1, nextP2, nextMode, nextDiceModes);
       setMatch(fresh);
       setDisplayPositions([1, 1]);
       setStance('standard');
       setSelectedAttack(null);
       setHoveredAttack(null);
       setInspectedSlot(null);
+      setMobileDrawer(null);
       setClashFx(null);
       setDiceThrowFx(null);
       setDiceRolling(false);
@@ -208,7 +233,7 @@ export default function App() {
         document.activeElement.blur();
       }
     },
-    [clearAllTimers, mode, p1Hero, p2Hero]
+    [clearAllTimers, diceModesEnabled, mode, p1Hero, p2Hero]
   );
 
   const toggleMute = useCallback(() => {
@@ -227,7 +252,7 @@ export default function App() {
       const rivalSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
       const activePlayer = match.players[activeSlot];
       const rivalPlayer = match.players[rivalSlot];
-      const chosenStance = forcedStance ?? stance;
+      const chosenStance = match.diceModesEnabled ? forcedStance ?? stance : 'standard';
 
       const effectiveStance: MoveStance =
         chosenStance === 'power_dash' && activePlayer.hp <= 15 ? 'standard' : chosenStance;
@@ -301,6 +326,11 @@ export default function App() {
               triggerImpactFlash(prev.activeSlot);
             } else if (tone === 'clash') {
               soundEngine.playAttackHit();
+              soundEngine.announceClash(
+                HEROES[prev.players[prev.activeSlot].heroId].name,
+                prev.players[prev.activeSlot].heroId,
+                HEROES[prev.players[oppSlot].heroId].name
+              );
               triggerImpactFlash(oppSlot);
               triggerClashAnimation({
                 attackerSlot: prev.activeSlot,
@@ -382,6 +412,14 @@ export default function App() {
           }
 
           if (attackDef) {
+            soundEngine.announceAttack({
+              attackerName: HEROES[attacker.heroId].name,
+              attackerHeroId: attacker.heroId,
+              attackName: attackDef.name,
+              outcome: res.outcome,
+              defenseName: defenseDef?.name ?? null,
+            });
+
             triggerClashAnimation({
               attackerSlot: res.attackerSlot,
               defenderSlot: res.defenderSlot,
@@ -410,10 +448,13 @@ export default function App() {
 
   const handleUseSignature = useCallback(() => {
     if (match.phase !== 'pre_roll') return;
+    const current = match.players[match.activeSlot];
+    const hero = HEROES[current.heroId];
     soundEngine.playPowerUp();
+    soundEngine.announceSignature(hero.name, current.heroId, hero.signatureName);
     setSelectedAttack(null);
     setMatch((prev) => activateHeroSignature(prev));
-  }, [match.phase]);
+  }, [match.activeSlot, match.phase, match.players]);
 
   const handleInventorySwap = useCallback((replaceIdx: number | null) => {
     setMatch((prev) => resolveInventorySwap(prev, replaceIdx));
@@ -470,7 +511,9 @@ export default function App() {
       }
 
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
-        if (inspectedSlot !== null) {
+        if (mobileDrawer !== null) {
+          setMobileDrawer(null);
+        } else if (inspectedSlot !== null) {
           setInspectedSlot(null);
         } else if (codexOpen) {
           setCodexOpen(false);
@@ -514,6 +557,7 @@ export default function App() {
     match.activeSlot,
     match.phase,
     match.players,
+    mobileDrawer,
     screen,
     startNewMatch,
     toggleMute,
@@ -541,9 +585,11 @@ export default function App() {
           p1Hero={p1Hero}
           p2Hero={p2Hero}
           mode={mode}
+          diceModesEnabled={diceModesEnabled}
           onSelectP1={setP1Hero}
           onSelectP2={setP2Hero}
           onSelectMode={setMode}
+          onToggleDiceModes={setDiceModesEnabled}
           onStart={() => startNewMatch()}
           onOpenCodex={() => setCodexOpen(true)}
         />
@@ -564,40 +610,50 @@ export default function App() {
   };
 
   return (
-    <div className="tabletop-surface flex min-h-screen w-full flex-col px-3 py-3 sm:px-5 lg:px-6">
+    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-4 sm:py-2.5 lg:px-5 lg:py-3 touch-manipulation">
       {/* Compact Game Arena Top HUD Strip */}
-      <div className="mx-auto mb-2.5 flex w-full max-w-[1400px] items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <span className="font-display text-2xl font-extrabold tracking-wider text-white whitespace-nowrap">
+      <div className="mx-auto mb-1.5 lg:mb-2 flex w-full max-w-[1400px] shrink-0 items-center justify-between gap-2 lg:gap-4">
+        <div className="flex shrink-0 items-baseline gap-2 lg:gap-3">
+          <span className="font-display text-lg sm:text-2xl font-extrabold tracking-wider text-white whitespace-nowrap">
             HERO ASCENT
           </span>
-          <span className="hidden sm:inline text-xs text-slate-400">
-            Turn <strong className="font-mono-num text-slate-100">{match.turnNumber}</strong>
-            {' · '}
-            <strong className="text-amber-300">{activePlayer.name}</strong>
+          <span className="text-[11px] sm:text-xs text-slate-400 whitespace-nowrap">
+            <span className="sm:hidden font-mono-num">
+              T{match.turnNumber} ·{' '}
+              <strong className={match.activeSlot === 1 ? 'text-sky-300' : 'text-amber-300'}>
+                {HEROES[activePlayer.heroId].name}
+              </strong>
+            </span>
+            <span className="hidden sm:inline">
+              Turn <strong className="font-mono-num text-slate-100">{match.turnNumber}</strong>
+              {' · '}
+              <strong className={match.activeSlot === 1 ? 'text-sky-300' : 'text-amber-300'}>
+                {activePlayer.name}
+              </strong>
+            </span>
           </span>
         </div>
 
-        {/* Live Action Event Banner */}
+        {/* Desktop Live Action Event Banner */}
         {match.banner && (
           <div
             data-testid="event-banner"
-            className={`hidden md:flex max-w-xl flex-1 items-center justify-center gap-2.5 rounded-lg border px-3 py-1.5 text-xs ${
+            className={`hidden md:flex min-w-0 max-w-xl flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${
               bannerToneClass[match.banner.tone]
             }`}
           >
             {match.banner.sticker && (
               <PowerSticker id={match.banner.sticker} className="h-5 w-5 shrink-0" />
             )}
-            <span className="truncate font-semibold">{match.banner.title}</span>
+            <span className="shrink-0 font-semibold">{match.banner.title}</span>
             <span aria-hidden="true" className="opacity-50">
               ·
             </span>
-            <span className="truncate opacity-85">{match.banner.detail}</span>
+            <span className="min-w-0 truncate opacity-85">{match.banner.detail}</span>
           </div>
         )}
 
-        {/* Compact Square Utility Controls */}
+        {/* Compact Utility Controls (Streamlined on mobile; Codex & Restart live in Pause menu) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <PWAInstallButton variant="toolbar" />
           {mode === '2p' && (
@@ -615,7 +671,7 @@ export default function App() {
               }
               aria-pressed={flipP2Tabletop}
               title="Tabletop 180° Flip for Player 2"
-              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2 sm:px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 flipP2Tabletop
                   ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
                   : 'border-white/12 bg-[#121926] text-slate-300 hover:border-amber-400/50 hover:text-white'
@@ -634,7 +690,7 @@ export default function App() {
             }}
             aria-label="Open Power Codex and Rules (H)"
             title="Power Codex [H]"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             <BookOpen className="h-4 w-4" />
           </button>
@@ -647,7 +703,7 @@ export default function App() {
             }}
             aria-label={muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
             title={muted ? 'Unmute [M]' : 'Mute [M]'}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -660,7 +716,7 @@ export default function App() {
             }}
             aria-label="Pause Match (P)"
             title="Pause [P]"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             <Pause className="h-4 w-4" />
           </button>
@@ -673,36 +729,37 @@ export default function App() {
             }}
             aria-label="Restart Match"
             title="Restart Match"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             <RotateCcw className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Mobile-only Event Banner */}
+      {/* Ultra-Slim 1-Line Mobile Event Strip */}
       {match.banner && (
         <div
-          className={`mb-2.5 flex md:hidden items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+          className={`mb-1.5 flex shrink-0 md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] leading-tight ${
             bannerToneClass[match.banner.tone]
           }`}
         >
           {match.banner.sticker && (
-            <PowerSticker id={match.banner.sticker} className="h-5 w-5 shrink-0" />
+            <PowerSticker id={match.banner.sticker} className="h-4 w-4 shrink-0" />
           )}
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-bold">{match.banner.title}</div>
-            <div className="truncate opacity-85">{match.banner.detail}</div>
-          </div>
+          <span className="shrink-0 font-bold">{match.banner.title}</span>
+          <span aria-hidden="true" className="opacity-45">
+            ·
+          </span>
+          <span className="min-w-0 flex-1 truncate opacity-85">{match.banner.detail}</span>
         </div>
       )}
 
-      {/* Three-Column Tabletop Arena:
-          Desktop (lg): P1 Dock (Left, Dice Bottom-Left) | Center 10x10 Board | P2 Dock (Right, Dice Top-Right)
-          Mobile / Tablet (<lg): P2 Dock (Top) -> Center Board -> P1 Dock (Bottom) */}
-      <div className="mx-auto grid w-full max-w-[1420px] flex-1 grid-cols-1 items-start gap-3.5 lg:grid-cols-[305px_minmax(0,1fr)_305px]">
+      {/* Zero-Scroll Tabletop Arena (Mobile, Portrait Tablet, Landscape Tablet & Desktop):
+          Desktop / Landscape Tablet (lg): P1 Dock (Left, Dice Bottom-Left) | Center 10x10 Board | P2 Dock (Right, Dice Top-Right)
+          Mobile / Portrait Tablet (<lg): P2 Compact Bar (Top, Die Top-Right) -> Auto-Fit 10x10 Board -> P1 Compact Bar (Bottom, Die Bottom-Left) */}
+      <div className="mx-auto flex w-full max-w-[1420px] min-h-0 flex-1 flex-col justify-between gap-1.5 lg:grid lg:grid-cols-[248px_minmax(0,1fr)_248px] xl:grid-cols-[295px_minmax(0,1fr)_295px] lg:items-start lg:gap-3 xl:gap-3.5">
         {/* Player 1 Dock */}
-        <div className="order-3 lg:order-1">
+        <div className="order-3 shrink-0 lg:order-1 lg:max-h-full lg:overflow-y-auto">
           <PlayerDock
             player={match.players[0]}
             match={match}
@@ -717,11 +774,12 @@ export default function App() {
             onHoverAttack={setHoveredAttack}
             onUseSignature={handleUseSignature}
             onInspectHero={setInspectedSlot}
+            onOpenMobileDrawer={(slot, tab) => setMobileDrawer({ slot, tab })}
           />
         </div>
 
-        {/* Center: 10x10 Hero Board + Pre-Roll Tactical Attack Confirm Bar */}
-        <div className="order-2 flex flex-col gap-3">
+        {/* Center: Auto-Fit 10x10 Hero Board + Pre-Roll Tactical Attack Confirm Bar */}
+        <div className="order-2 flex min-h-0 flex-1 flex-col items-center justify-center gap-2 lg:h-full lg:justify-start lg:gap-2.5">
           <HeroBoard
             match={match}
             displayPositions={displayPositions}
@@ -730,8 +788,8 @@ export default function App() {
             clashFx={clashFx}
           />
 
-          {/* Pre-Roll Tactical Attack Preview & Confirm Bar */}
-          {attackPreview && selectedAttack && (
+          {/* Pre-Roll Tactical Attack Preview & Confirm Bar (desktop / non-drawer flow) */}
+          {attackPreview && selectedAttack && !mobileDrawer && (
             <div
               data-testid="attack-confirm-bar"
               className="mx-auto flex w-full max-w-[650px] flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/60 bg-[#171622] px-4 py-3 shadow-lg"
@@ -800,7 +858,7 @@ export default function App() {
         </div>
 
         {/* Player 2 / CPU Dock */}
-        <div className="order-1 lg:order-3">
+        <div className="order-1 shrink-0 lg:order-3 lg:max-h-full lg:overflow-y-auto">
           <PlayerDock
             player={match.players[1]}
             match={match}
@@ -816,9 +874,30 @@ export default function App() {
             onHoverAttack={setHoveredAttack}
             onUseSignature={handleUseSignature}
             onInspectHero={setInspectedSlot}
+            onOpenMobileDrawer={(slot, tab) => setMobileDrawer({ slot, tab })}
           />
         </div>
       </div>
+
+      {/* Mobile Slide-Up Power Drawer (Attacks + Auto-Defenses) */}
+      {mobileDrawer !== null && (
+        <MobilePowerDrawer
+          player={match.players[mobileDrawer.slot]}
+          match={match}
+          tab={mobileDrawer.tab}
+          selectedAttack={match.activeSlot === mobileDrawer.slot ? selectedAttack : null}
+          onChangeTab={(tab) =>
+            setMobileDrawer((curr) => (curr ? { ...curr, tab } : null))
+          }
+          onSelectAttack={(sel) => {
+            if (match.activeSlot === mobileDrawer.slot) {
+              setSelectedAttack(sel);
+            }
+          }}
+          onLaunchAttack={handleLaunchAttack}
+          onClose={() => setMobileDrawer(null)}
+        />
+      )}
 
       {/* Hero Character Attack & XP Inspector Modal */}
       {inspectedSlot !== null && (
@@ -843,6 +922,10 @@ export default function App() {
       {screen === 'paused' && (
         <PauseModal
           onResume={() => setScreen('playing')}
+          onOpenCodex={() => {
+            setScreen('playing');
+            setCodexOpen(true);
+          }}
           onRestart={() => startNewMatch()}
           onReturnTitle={() => {
             clearAllTimers();

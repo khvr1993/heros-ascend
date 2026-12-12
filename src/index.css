@@ -33,7 +33,18 @@
   background-size: 100% 100%, 24px 24px;
 }
 
-/* 3D Tabletop Standing Dice Cube (supports dock & pop-out overlay sizes) */
+/* 3D Tabletop Standing Dice Cube (supports mobile compact, desktop dock & pop-out overlay sizes) */
+.dice-scene-xs {
+  --dice-size: 32px;
+  --dice-half: 16px;
+  --dice-pip: 5px;
+  --dice-pad: 4px;
+  --dice-radius: 6px;
+  width: var(--dice-size);
+  height: var(--dice-size);
+  perspective: 460px;
+}
+
 .dice-scene {
   --dice-size: 46px;
   --dice-half: calc(var(--dice-size) / 2);
@@ -485,3 +496,38 @@
     animation: none;
   }
 }
+
+/* Radiant active-turn beacon on the clickable 3D die */
+@keyframes turn-die-pulse-amber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65), 0 6px 24px rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(251, 191, 36, 0), 0 8px 30px rgba(251, 191, 36, 0.72);
+  }
+}
+
+@keyframes turn-die-pulse-sky {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65), 0 6px 24px rgba(14, 165, 233, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0), 0 8px 30px rgba(56, 189, 248, 0.72);
+  }
+}
+
+.animate-turn-die-amber {
+  animation: turn-die-pulse-amber 1.8s ease-in-out infinite;
+}
+
+.animate-turn-die-sky {
+  animation: turn-die-pulse-sky 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-turn-die-amber,
+  .animate-turn-die-sky {
+    animation: none;
+  }
+}
+

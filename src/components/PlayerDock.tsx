@@ -27,6 +27,7 @@ interface PlayerDockProps {
   onHoverAttack: (sel: AttackSelection | null) => void;
   onUseSignature: () => void;
   onInspectHero: (slot: 0 | 1) => void;
+  onOpenMobileDrawer?: (slot: 0 | 1, tab: 'attacks' | 'defenses') => void;
 }
 
 const COMPACT_STANCES: { id: MoveStance; label: string; sub: string }[] = [
@@ -50,6 +51,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
   onHoverAttack,
   onUseSignature,
   onInspectHero,
+  onOpenMobileDrawer,
 }) => {
   // Collapsed by default per user preference!
   const [attacksOpen, setAttacksOpen] = useState(false);
@@ -109,12 +111,12 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
   const diceStation = (
     <div
       data-testid={`dice-station-p${player.slot + 1}`}
-      className={`rounded-xl border p-2.5 transition-colors ${
+      className={`rounded-xl border p-2.5 transition-all duration-300 ${
         isTurn
           ? isP2
-            ? 'border-sky-400/50 bg-[#101C2C]'
-            : 'border-amber-400/50 bg-[#181924]'
-          : 'border-white/[0.08] bg-[#0B101A]'
+            ? 'border-sky-300/80 bg-[#12263C] shadow-[0_0_18px_rgba(56,189,248,0.2)]'
+            : 'border-amber-300/80 bg-[#251E12] shadow-[0_0_18px_rgba(245,158,11,0.2)]'
+          : 'border-white/[0.06] bg-[#090D16]'
       }`}
     >
       <div
@@ -152,63 +154,299 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
             </span>
             <span className="text-[11px] text-slate-400">
               {canTapDice
-                ? 'Rolls charge Power XP'
+                ? match.diceModesEnabled
+                  ? 'Rolls charge Power XP'
+                  : 'Classic 1–6 · Charges XP'
                 : `${hero.name}'s 3D Die`}
             </span>
           </div>
 
-          <div
-            className="grid grid-cols-3 gap-1"
-            role="group"
-            aria-label={`${hero.name} movement stance`}
-          >
-            {COMPACT_STANCES.map((s) => {
-              const disabled =
-                !canTapDice || (s.id === 'power_dash' && player.hp <= 15);
-              const active = isTurn && stance === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onSelectStance(s.id)}
-                  className={`flex flex-col items-center justify-center rounded-md border py-1 text-[10px] leading-tight transition-colors whitespace-nowrap ${
-                    active
-                      ? isP2
-                        ? 'border-sky-400 bg-sky-400 text-slate-950 font-extrabold cursor-pointer'
-                        : 'border-amber-400 bg-amber-400 text-slate-950 font-extrabold cursor-pointer'
-                      : disabled
-                      ? 'border-white/[0.06] bg-slate-900/50 text-slate-600 cursor-not-allowed'
-                      : 'border-white/12 bg-[#131C2B] text-slate-200 hover:border-white/30 cursor-pointer'
-                  }`}
-                >
-                  <span className="font-bold">{s.label}</span>
-                  <span className="font-mono-num text-[9px] opacity-80">{s.sub}</span>
-                </button>
-              );
-            })}
-          </div>
+          {match.diceModesEnabled && (
+            <div
+              data-testid={`desktop-stance-group-p${player.slot + 1}`}
+              className="grid grid-cols-3 gap-1"
+              role="group"
+              aria-label={`${hero.name} movement stance`}
+            >
+              {COMPACT_STANCES.map((s) => {
+                const disabled =
+                  !canTapDice || (s.id === 'power_dash' && player.hp <= 15);
+                const active = isTurn && stance === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onSelectStance(s.id)}
+                    className={`flex flex-col items-center justify-center rounded-md border py-1 text-[10px] leading-tight transition-colors whitespace-nowrap ${
+                      active
+                        ? isP2
+                          ? 'border-sky-400 bg-sky-400 text-slate-950 font-extrabold cursor-pointer'
+                          : 'border-amber-400 bg-amber-400 text-slate-950 font-extrabold cursor-pointer'
+                        : disabled
+                        ? 'border-white/[0.06] bg-slate-900/50 text-slate-600 cursor-not-allowed'
+                        : 'border-white/12 bg-[#131C2B] text-slate-200 hover:border-white/30 cursor-pointer'
+                    }`}
+                  >
+                    <span className="font-bold">{s.label}</span>
+                    <span className="font-mono-num text-[9px] opacity-80">{s.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 
+  const activeStanceMeta =
+    COMPACT_STANCES.find((s) => s.id === stance) ?? COMPACT_STANCES[0];
+
+  const cycleStance = () => {
+    if (!canTapDice) return;
+    const order: MoveStance[] =
+      player.hp <= 15
+        ? ['standard', 'precision']
+        : ['standard', 'power_dash', 'precision'];
+    const idx = order.indexOf(stance);
+    const next = order[(idx + 1) % order.length];
+    onSelectStance(next);
+  };
+
   return (
-    <aside
-      data-testid={`dock-p${player.slot + 1}`}
-      aria-label={`${player.name} status and powers`}
-      className={`flex flex-col gap-3 rounded-xl border p-3.5 transition-all duration-300 ${
-        flippedForTabletop ? 'rotate-180' : ''
-      } ${
-        isTurn
-          ? isP2
-            ? 'border-sky-400/70 bg-[#131A28] shadow-[0_0_28px_rgba(56,189,248,0.14)]'
-            : 'border-amber-400/70 bg-[#131A28] shadow-[0_0_28px_rgba(245,158,11,0.14)]'
-          : 'border-white/[0.08] bg-[#0F1521]/90'
-      }`}
-    >
-      {/* Player 2 Personal Dice Station sits at the TOP (diagonal top-right) */}
-      {isP2 && diceStation}
+    <>
+      {/* COMPACT MOBILE / PORTRAIT TABLET BAR (<lg): Bright unmistakable spotlight on active player, recessed waiting player */}
+      <aside
+        data-testid={`mobile-dock-p${player.slot + 1}`}
+        data-active-turn={isTurn ? 'true' : 'false'}
+        aria-label={`${player.name} compact mobile controls`}
+        className={`flex lg:hidden flex-col gap-1.5 rounded-xl px-2.5 py-2 transition-all duration-300 ${
+          flippedForTabletop ? 'rotate-180' : ''
+        } ${
+          isTurn
+            ? isP2
+              ? 'border-2 border-sky-400 bg-gradient-to-br from-[#0F2A42] via-[#132234] to-[#101827] shadow-[0_0_26px_rgba(56,189,248,0.38),inset_0_1px_0_rgba(186,230,253,0.35)] ring-2 ring-sky-400/35'
+              : 'border-2 border-amber-400 bg-gradient-to-br from-[#2E2311] via-[#211C1B] to-[#131724] shadow-[0_0_26px_rgba(245,158,11,0.38),inset_0_1px_0_rgba(254,240,138,0.35)] ring-2 ring-amber-400/35'
+            : 'border border-white/[0.06] bg-[#090D16]/85 opacity-55 saturate-[0.65]'
+        }`}
+      >
+        {/* Row 1: Diagonal 3D Die (P1 Bottom-Left, P2 Top-Right) + Hero Portrait + Inline HP & XP Bars */}
+        <div
+          className={`flex items-center gap-2.5 ${
+            isP2 ? 'flex-row-reverse' : 'flex-row'
+          }`}
+        >
+          <div data-testid={`mobile-dice-p${player.slot + 1}`} className="shrink-0">
+            <Dice3D
+              value={diceValue}
+              rolling={isTurn && diceRolling}
+              rollCount={rollCount}
+              interactive
+              disabled={!canTapDice}
+              size="xs"
+              accentColor={isP2 ? 'sky' : 'amber'}
+              ariaLabel={
+                canTapDice
+                  ? `Tap dice to roll for ${hero.name} (${stance.replace('_', ' ')})`
+                  : `${hero.name} dice showing ${diceValue}`
+              }
+              onRoll={onTapDice}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onInspectHero(player.slot)}
+            aria-label={`Inspect ${hero.name} attacks and XP (${player.xp} of ${player.maxXp} XP)`}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <div
+              className={`relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14] ${
+                isTurn ? 'shadow-[0_0_12px_rgba(255,255,255,0.2)]' : ''
+              }`}
+              style={{ borderColor: isTurn ? (isP2 ? '#38BDF8' : '#FBBF24') : 'rgba(148,163,184,0.25)' }}
+            >
+              <img
+                src={hero.image}
+                alt={hero.name}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover object-top"
+              />
+              {player.frozenTurns > 0 && (
+                <div className="absolute inset-0 flex items-center justify-center bg-cyan-500/50 text-[8px] font-bold text-white">
+                  STUN
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-display truncate text-base font-extrabold leading-none tracking-wide text-white">
+                    {hero.name}
+                  </span>
+                  {isTurn ? (
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-[2px] text-[9px] font-extrabold leading-none tracking-wide text-slate-950 whitespace-nowrap ${
+                        isP2 ? 'bg-sky-400' : 'bg-amber-400'
+                      }`}
+                    >
+                      {player.isAi
+                        ? 'CPU TURN'
+                        : canTapDice
+                        ? 'YOUR TURN'
+                        : 'MOVING'}
+                    </span>
+                  ) : (
+                    <span className="truncate text-[10px] font-medium text-slate-500">
+                      {player.isAi ? 'CPU · Wait' : `P${player.slot + 1} · Wait`}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className="font-mono-num shrink-0 text-[11px] font-bold whitespace-nowrap"
+                  style={{ color: isP2 ? '#38BDF8' : '#F59E0B' }}
+                >
+                  T{player.position}
+                </span>
+              </div>
+
+              {/* Dual Inline HP & XP Bars */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[9px] leading-none">
+                    <span className="text-slate-400">HP</span>
+                    <span className="font-mono-num font-bold text-slate-100">
+                      {player.hp}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${hpBarColor}`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[9px] leading-none">
+                    <span className="text-amber-300">XP</span>
+                    <span className="font-mono-num font-bold text-white">
+                      {player.xp}/{player.maxXp}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-sky-400 transition-all duration-300"
+                      style={{ width: `${xpPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        {/* Row 2: Compact 1-Line Action Strip (Opens Slide-Up Power Drawer — Zero Board Push!) */}
+        <div
+          className={`grid gap-1.5 ${
+            match.diceModesEnabled ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
+          <button
+            type="button"
+            data-testid={`mobile-attacks-p${player.slot + 1}`}
+            onClick={() => onOpenMobileDrawer?.(player.slot, 'attacks')}
+            className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              readyAttacks > 0 && canAttackNow
+                ? 'border-red-400/70 bg-red-500/20 text-red-100'
+                : 'border-white/10 bg-[#0A0F19] text-slate-300'
+            }`}
+          >
+            <Swords className="h-3 w-3 text-red-300 shrink-0" />
+            <span>Atk {readyAttacks}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid={`mobile-defenses-p${player.slot + 1}`}
+            onClick={() => onOpenMobileDrawer?.(player.slot, 'defenses')}
+            className="flex h-8 items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#0A0F19] text-[11px] font-semibold text-sky-200 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Shield className="h-3 w-3 text-sky-300 shrink-0" />
+            <span className="font-mono-num">
+              {player.defenses.length}/{MAX_DEFENSE_SLOTS}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!canUseSignature}
+            onClick={onUseSignature}
+            className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
+              canUseSignature
+                ? 'border-amber-400/65 bg-amber-500/15 text-amber-200 cursor-pointer'
+                : 'border-white/[0.06] bg-[#0A0F19]/60 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Zap className="h-3 w-3 shrink-0" />
+            <span>{player.signatureUsed ? 'Used' : 'Sig'}</span>
+          </button>
+
+          {match.diceModesEnabled && (
+            <button
+              type="button"
+              data-testid={`mobile-stance-p${player.slot + 1}`}
+              disabled={!canTapDice}
+              onClick={cycleStance}
+              aria-label={`Change move stance, currently ${activeStanceMeta.label} ${activeStanceMeta.sub}`}
+              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10px] font-bold transition-colors whitespace-nowrap ${
+                canTapDice
+                  ? isP2
+                    ? 'border-sky-400/55 bg-sky-500/15 text-sky-200 cursor-pointer'
+                    : 'border-amber-400/55 bg-amber-500/15 text-amber-200 cursor-pointer'
+                  : 'border-white/[0.06] bg-[#0A0F19]/60 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <span>{activeStanceMeta.label}</span>
+              <span className="font-mono-num opacity-80">{activeStanceMeta.sub}</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* DESKTOP FULL SIDE DOCK (lg: >=1024px) */}
+      <aside
+        data-testid={`dock-p${player.slot + 1}`}
+        data-active-turn={isTurn ? 'true' : 'false'}
+        aria-label={`${player.name} status and powers`}
+        className={`hidden lg:flex flex-col gap-3 rounded-xl p-3.5 transition-all duration-300 ${
+          flippedForTabletop ? 'rotate-180' : ''
+        } ${
+          isTurn
+            ? isP2
+              ? 'border-2 border-sky-400 bg-gradient-to-b from-[#102940] via-[#131F31] to-[#101725] shadow-[0_0_34px_rgba(56,189,248,0.32),inset_0_1px_0_rgba(186,230,253,0.3)] ring-2 ring-sky-400/30'
+              : 'border-2 border-amber-400 bg-gradient-to-b from-[#2C2212] via-[#1D1B23] to-[#121724] shadow-[0_0_34px_rgba(245,158,11,0.32),inset_0_1px_0_rgba(254,240,138,0.3)] ring-2 ring-amber-400/30'
+            : 'border border-white/[0.06] bg-[#0B1019]/85 opacity-55 saturate-[0.65] hover:opacity-85'
+        }`}
+      >
+        {/* Active Turn Banner Header inside Desktop Dock */}
+        {isTurn && (
+          <div
+            className={`-mx-1 -mt-1 flex items-center justify-between rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-slate-950 ${
+              isP2 ? 'bg-sky-400' : 'bg-amber-400'
+            }`}
+          >
+            <span>{player.isAi ? 'CPU TURN' : 'YOUR TURN TO PLAY'}</span>
+            <span className="font-mono-num text-[10px]">
+              {canTapDice ? 'TAP DIE' : 'ACTIVE'}
+            </span>
+          </div>
+        )}
+
+        {/* Player 2 Personal Dice Station sits at the TOP (diagonal top-right) */}
+        {isP2 && diceStation}
 
       {/* Clickable Hero Portrait Header -> Opens Hero Attack & XP Inspector */}
       <button
@@ -220,7 +458,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
       >
         <div
           className="relative h-13 w-13 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14] transition-transform duration-150 group-hover:scale-105"
-          style={{ borderColor: isTurn ? hero.accentHex : 'rgba(148,163,184,0.28)' }}
+          style={{ borderColor: isTurn ? (isP2 ? '#38BDF8' : '#FBBF24') : 'rgba(148,163,184,0.28)' }}
         >
           <img
             src={hero.image}
@@ -251,8 +489,12 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
             <span className="truncate">
               {player.slot === 0 ? 'Player 1' : player.isAi ? 'CPU' : 'Player 2'}
               {isTurn ? (
-                <span className="font-semibold text-amber-300"> · Your Turn</span>
-              ) : null}
+                <span className={`font-bold ${isP2 ? 'text-sky-300' : 'text-amber-300'}`}>
+                  {' · Active'}
+                </span>
+              ) : (
+                <span> · Waiting</span>
+              )}
             </span>
             <span className="flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-slate-400 group-hover:text-amber-300 whitespace-nowrap">
               <Info className="h-3 w-3" />
@@ -581,6 +823,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
 
       {/* Player 1 Personal Dice Station sits at the BOTTOM (diagonal bottom-left) */}
       {!isP2 && diceStation}
-    </aside>
+      </aside>
+    </>
   );
 };

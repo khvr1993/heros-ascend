@@ -14,12 +14,14 @@ interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
   onReturnTitle: () => void;
+  onOpenCodex?: () => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onRestart,
   onReturnTitle,
+  onOpenCodex,
 }) => (
   <div
     role="dialog"
@@ -45,6 +47,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         >
           Resume Match
         </button>
+        {onOpenCodex && (
+          <button
+            type="button"
+            onClick={onOpenCodex}
+            className="w-full rounded-lg border border-white/15 bg-[#161F30] px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:border-amber-400/50 cursor-pointer"
+          >
+            Power Codex & Rules
+          </button>
+        )}
         <button
           type="button"
           onClick={onRestart}

@@ -8,7 +8,7 @@ interface Dice3DProps {
   disabled?: boolean;
   ariaLabel?: string;
   accentColor?: 'amber' | 'sky';
-  size?: 'sm' | 'lg';
+  size?: 'xs' | 'sm' | 'lg';
   onRoll?: () => void;
 }
 
@@ -71,12 +71,20 @@ export const Dice3D: React.FC<Dice3DProps> = ({
       {/* Grounded contact shadow on the tabletop sheet */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute -bottom-2.5 h-3.5 w-11 rounded-full bg-black/80 blur-[5px] transition-all duration-200 ${
-          !disabled && interactive ? 'group-hover:scale-85 group-hover:opacity-55' : ''
-        }`}
+        className={`pointer-events-none absolute rounded-full bg-black/80 transition-all duration-200 ${
+          size === 'xs'
+            ? '-bottom-1.5 h-2.5 w-8 blur-[3px]'
+            : '-bottom-2.5 h-3.5 w-11 blur-[5px]'
+        } ${!disabled && interactive ? 'group-hover:scale-85 group-hover:opacity-55' : ''}`}
       />
       <div
-        className={`${size === 'lg' ? 'dice-scene-lg' : 'dice-scene'} ${themeClass} shrink-0 transition-transform duration-200 ${
+        className={`${
+          size === 'lg'
+            ? 'dice-scene-lg'
+            : size === 'xs'
+            ? 'dice-scene-xs'
+            : 'dice-scene'
+        } ${themeClass} shrink-0 transition-transform duration-200 ${
           !disabled && interactive ? 'group-hover:-translate-y-1.5' : ''
         }`}
       >
@@ -109,8 +117,8 @@ export const Dice3D: React.FC<Dice3DProps> = ({
 
   const ringActive =
     accentColor === 'amber'
-      ? 'border-amber-400/75 bg-gradient-to-b from-amber-400/14 via-[#151a26] to-[#0b0f18] shadow-[0_6px_22px_rgba(245,158,11,0.24)] hover:border-amber-300 active:scale-95 cursor-pointer'
-      : 'border-sky-400/75 bg-gradient-to-b from-sky-400/14 via-[#111c2c] to-[#0b0f18] shadow-[0_6px_22px_rgba(56,189,248,0.24)] hover:border-sky-300 active:scale-95 cursor-pointer';
+      ? 'animate-turn-die-amber border-amber-300 bg-gradient-to-b from-amber-300/28 via-[#261E14] to-[#101420] hover:border-amber-200 active:scale-95 cursor-pointer'
+      : 'animate-turn-die-sky border-sky-300 bg-gradient-to-b from-sky-300/28 via-[#12263A] to-[#0D1420] hover:border-sky-200 active:scale-95 cursor-pointer';
 
   return (
     <button
@@ -118,9 +126,11 @@ export const Dice3D: React.FC<Dice3DProps> = ({
       disabled={disabled}
       onClick={onRoll}
       aria-label={ariaLabel ?? `Tap dice to roll, currently showing ${safeVal}`}
-      className={`group relative flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-xl border-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+      className={`group relative flex shrink-0 items-center justify-center rounded-xl border-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+        size === 'xs' ? 'h-[54px] w-[54px]' : 'h-[76px] w-[76px]'
+      } ${
         disabled
-          ? 'border-white/10 bg-[#0B101A] opacity-50 cursor-not-allowed'
+          ? 'border-white/[0.08] bg-[#090D15] opacity-40 cursor-not-allowed'
           : ringActive
       }`}
     >

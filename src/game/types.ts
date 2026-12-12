@@ -203,6 +203,7 @@ export interface AttackPreview {
 
 export interface MatchState {
   mode: GameMode;
+  diceModesEnabled: boolean;
   turnNumber: number;
   activeSlot: 0 | 1;
   phase: TurnPhase;
