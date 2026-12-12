@@ -11,12 +11,22 @@ import { AttackPreview, BoardTile, MatchState, PlayerState } from '../game/types
 import { AttackClashFX } from './AttackClashOverlay';
 import { PowerSticker } from './PowerStickers';
 
+export interface MoveTrailFX {
+  id: number;
+  slot: 0 | 1;
+  fromTile: number;
+  toTile: number;
+  tone: 'knockback' | 'boost' | 'collapse';
+  label: string;
+}
+
 interface HeroBoardProps {
   match: MatchState;
   displayPositions: [number, number];
   attackPreview: AttackPreview | null;
   impactSlot: 0 | 1 | null;
   clashFx: AttackClashFX | null;
+  moveTrailFx?: MoveTrailFX | null;
 }
 
 const ZONE_TILE_BG: Record<BoardTile['zone'], [string, string]> = {
@@ -268,6 +278,7 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
   attackPreview,
   impactSlot,
   clashFx,
+  moveTrailFx = null,
 }) => {
   const [hoveredTileNum, setHoveredTileNum] = useState<number | null>(null);
   const visualTiles = useMemo(() => getVisualBoardOrder(), []);
@@ -308,6 +319,26 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
       calloutTile: clashFx.outcome === 'reflected' ? clashFx.fromTile : clashFx.toTile,
     };
   }, [clashFx]);
+
+  // Post-attack / post-signature movement trail geometry (Tile X -> Tile Y)
+  const moveTrail = useMemo(() => {
+    if (!moveTrailFx || moveTrailFx.fromTile === moveTrailFx.toTile) return null;
+    const from = getTileCoordinates(moveTrailFx.fromTile);
+    const to = getTileCoordinates(moveTrailFx.toTile);
+    const x1 = from.col * 10 + 5;
+    const y1 = from.row * 10 + 5;
+    const x2 = to.col * 10 + 5;
+    const y2 = to.row * 10 + 5;
+    const midX = Math.max(20, Math.min(80, (x1 + x2) / 2));
+    const midY = Math.max(10, Math.min(86, Math.min(y1, y2) - 5));
+    const stroke =
+      moveTrailFx.tone === 'boost'
+        ? '#34D399'
+        : moveTrailFx.tone === 'collapse'
+        ? '#F59E0B'
+        : '#FB7185';
+    return { x1, y1, x2, y2, midX, midY, stroke };
+  }, [moveTrailFx]);
 
   return (
     <div className="flex w-full min-h-0 flex-1 flex-col items-center justify-center gap-1.5 lg:justify-start lg:gap-2">
@@ -565,6 +596,93 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                   </div>
                 );
               })()}
+            </>
+          )}
+
+          {/* Post-Attack / Signature On-Board Movement Trail (Tile X -> Tile Y) */}
+          {moveTrailFx && moveTrail && (
+            <>
+              <svg
+                key={`trail-${moveTrailFx.id}`}
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 z-28 h-full w-full"
+              >
+                <defs>
+                  <marker
+                    id={`move-arrow-${moveTrailFx.id}`}
+                    viewBox="0 0 10 10"
+                    refX="6"
+                    refY="5"
+                    markerWidth="4.5"
+                    markerHeight="4.5"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill={moveTrail.stroke} />
+                  </marker>
+                </defs>
+                {/* Origin tile marker ring */}
+                <circle
+                  cx={moveTrail.x1}
+                  cy={moveTrail.y1}
+                  r="3.2"
+                  fill="rgba(15,23,42,0.75)"
+                  stroke={moveTrail.stroke}
+                  strokeWidth="1.1"
+                  strokeDasharray="1.8 1.2"
+                />
+                {/* Glow halo line */}
+                <line
+                  x1={moveTrail.x1}
+                  y1={moveTrail.y1}
+                  x2={moveTrail.x2}
+                  y2={moveTrail.y2}
+                  stroke={moveTrail.stroke}
+                  strokeOpacity="0.3"
+                  strokeWidth="3.4"
+                  strokeLinecap="round"
+                />
+                {/* Primary directional dashed trajectory with arrowhead */}
+                <line
+                  x1={moveTrail.x1}
+                  y1={moveTrail.y1}
+                  x2={moveTrail.x2}
+                  y2={moveTrail.y2}
+                  stroke={moveTrail.stroke}
+                  strokeWidth="1.35"
+                  strokeDasharray="2.4 1.6"
+                  strokeLinecap="round"
+                  markerEnd={`url(#move-arrow-${moveTrailFx.id})`}
+                />
+                {/* Destination tile landing ring */}
+                <circle
+                  cx={moveTrail.x2}
+                  cy={moveTrail.y2}
+                  r="4.2"
+                  fill="none"
+                  stroke={moveTrail.stroke}
+                  strokeWidth="1.3"
+                />
+              </svg>
+
+              {/* Floating Tile X -> Tile Y Callout Badge */}
+              <div
+                key={`trail-badge-${moveTrailFx.id}`}
+                data-testid="move-trail-badge"
+                className={`pointer-events-none absolute z-42 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-lg border-2 bg-[#090E18]/95 px-2.5 py-1 font-mono-num text-xs font-extrabold tracking-wide shadow-[0_10px_28px_rgba(0,0,0,0.8)] ${
+                  moveTrailFx.tone === 'boost'
+                    ? 'border-emerald-400 text-emerald-200'
+                    : moveTrailFx.tone === 'collapse'
+                    ? 'border-amber-400 text-amber-200'
+                    : 'border-rose-400 text-rose-200'
+                }`}
+                style={{
+                  left: `${moveTrail.midX}%`,
+                  top: `${moveTrail.midY}%`,
+                }}
+              >
+                {moveTrailFx.label}
+              </div>
             </>
           )}
 

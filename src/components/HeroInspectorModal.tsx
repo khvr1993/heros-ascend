@@ -21,11 +21,13 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({
   const hero = HEROES[player.heroId];
   const heroMoves = getHeroAttacks(player.heroId);
   const isTurn = match.activeSlot === player.slot;
+  const onCooldown = player.attackCooldownTurns > 0;
   const canAttackNow =
     isTurn &&
     !player.isAi &&
     match.phase === 'pre_roll' &&
     !match.hasAttackedThisTurn &&
+    !onCooldown &&
     player.frozenTurns === 0;
 
   const xpPct = Math.max(0, Math.min(100, (player.xp / player.maxXp) * 100));
@@ -112,11 +114,18 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({
                 {hero.name}&apos;s XP Attack Moveset
               </h3>
               <span className="text-[11px] text-slate-400">
-                {canAttackNow
-                  ? 'Tap an unlocked attack to target rival'
-                  : isTurn && match.hasAttackedThisTurn
-                  ? 'Already attacked this turn — tap die to roll!'
-                  : 'Available before rolling on your turn'}
+                {onCooldown ? (
+                  <span className="font-semibold text-amber-300">
+                    Cooldown: wait {player.attackCooldownTurns} more turn
+                    {player.attackCooldownTurns > 1 ? 's' : ''}
+                  </span>
+                ) : canAttackNow ? (
+                  'Tap an unlocked attack to target rival'
+                ) : isTurn && match.hasAttackedThisTurn ? (
+                  'Already attacked this turn — tap die to roll!'
+                ) : (
+                  'Available before rolling on your turn'
+                )}
               </span>
             </div>
 

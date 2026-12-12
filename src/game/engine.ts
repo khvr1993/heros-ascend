@@ -78,6 +78,7 @@ function makePlayer(slot: 0 | 1, heroId: HeroId, isAi: boolean): PlayerState {
     attacks: startingAttacks,
     defenses: startingDefenses,
     frozenTurns: 0,
+    attackCooldownTurns: 0,
     signatureUsed: false,
     spiderSenseReady: heroId === 'spider',
     stats: {
@@ -719,7 +720,6 @@ export function resolveDiceMove(
       ...nextState,
       bonusRollPending: false,
       phase: 'pre_roll',
-      hasAttackedThisTurn: false,
     };
   }
 
@@ -803,6 +803,9 @@ export function initiateAttack(state: MatchState, selection: AttackSelection): M
   const attacker = players[attackerSlot];
   const defender = players[defenderSlot];
 
+  // Enforce 2-turn cooldown between attacks
+  if (attacker.attackCooldownTurns > 0) return state;
+
   const attack = ATTACK_POWERS[selection.attackId];
   if (!attack) return state;
 
@@ -817,6 +820,7 @@ export function initiateAttack(state: MatchState, selection: AttackSelection): M
   }
 
   attacker.stats.attacksUsed += 1;
+  attacker.attackCooldownTurns = 2;
 
   const effectiveDamage = getEffectiveAttackDamage(attacker, attack.id);
   const knockback = attack.knockback;
@@ -1134,11 +1138,18 @@ export function activateHeroSignature(state: MatchState): MatchState {
 
 export function endTurn(state: MatchState): MatchState {
   if (state.phase === 'victory') return state;
+  const players = clonePlayers(state.players);
+  const finishing = players[state.activeSlot];
+  // Wait 2 full turns after attacking before the player can attack again
+  if (!state.hasAttackedThisTurn && finishing.attackCooldownTurns > 0) {
+    finishing.attackCooldownTurns = Math.max(0, finishing.attackCooldownTurns - 1);
+  }
   const nextSlot: 0 | 1 = state.activeSlot === 0 ? 1 : 0;
   const nextTurn = nextSlot === 0 ? state.turnNumber + 1 : state.turnNumber;
 
   return {
     ...state,
+    players,
     activeSlot: nextSlot,
     turnNumber: nextTurn,
     phase: 'pre_roll',
@@ -1152,7 +1163,13 @@ export function endTurn(state: MatchState): MatchState {
  */
 export function chooseAiAttackSelection(state: MatchState): AttackSelection | null {
   const ai = state.players[state.activeSlot];
-  if (state.phase !== 'pre_roll' || state.hasAttackedThisTurn) return null;
+  if (
+    state.phase !== 'pre_roll' ||
+    state.hasAttackedThisTurn ||
+    ai.attackCooldownTurns > 0
+  ) {
+    return null;
+  }
 
   const candidates: AttackSelection[] = [];
   getHeroAttacks(ai.heroId).forEach((atk) => {

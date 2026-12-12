@@ -150,3 +150,49 @@ test('Extra dice modes (Power Dash +2 & Precision Step 1-3) default to OFF and r
   advanced.players[1].position = 95;
   assert.equal(chooseAiStance(advanced), 'power_dash');
 });
+
+test('Using an attack enforces a 2-turn cooldown before the player can attack again', () => {
+  let match = createInitialMatch('thor', 'goku', '2p');
+  match.players[0].xp = 100;
+  match.players[1].position = 20;
+
+  // Turn 1: Thor attacks -> cooldown becomes 2
+  match = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.equal(match.players[0].attackCooldownTurns, 2);
+
+  // Thor rolls to end Turn 1 (cooldown stays 2 because he attacked on Turn 1)
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+  assert.equal(match.players[0].attackCooldownTurns, 2);
+  // Goku rolls Turn 1
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+
+  // Turn 2: Thor's cooldown is 2 -> attack attempt is blocked!
+  assert.equal(match.activeSlot, 0);
+  assert.equal(match.players[0].attackCooldownTurns, 2);
+  const blockedTurn2 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.equal(blockedTurn2.players[0].stats.attacksUsed, 1);
+
+  // Thor finishes Turn 2 without attacking -> cooldown decrements 2 -> 1
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+  assert.equal(match.players[0].attackCooldownTurns, 1);
+  // Goku rolls Turn 2
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+
+  // Turn 3: Thor's cooldown is 1 -> still blocked!
+  assert.equal(match.activeSlot, 0);
+  assert.equal(match.players[0].attackCooldownTurns, 1);
+  const blockedTurn3 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.equal(blockedTurn3.players[0].stats.attacksUsed, 1);
+
+  // Thor finishes Turn 3 without attacking -> cooldown decrements 1 -> 0
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+  assert.equal(match.players[0].attackCooldownTurns, 0);
+  // Goku rolls Turn 3
+  match = resolveDiceMove(match, 'standard', 1, 1, 0, 10);
+
+  // Turn 4: Thor's cooldown is 0 -> can attack again!
+  assert.equal(match.activeSlot, 0);
+  const allowedTurn4 = initiateAttack(match, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.equal(allowedTurn4.players[0].stats.attacksUsed, 2);
+  assert.equal(allowedTurn4.players[0].attackCooldownTurns, 2);
+});

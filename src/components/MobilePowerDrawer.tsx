@@ -35,11 +35,13 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
   const hero = HEROES[player.heroId];
   const heroMoves = getHeroAttacks(player.heroId);
   const isTurn = match.activeSlot === player.slot && match.phase !== 'victory';
+  const onCooldown = player.attackCooldownTurns > 0;
   const canAttackNow =
     isTurn &&
     !player.isAi &&
     match.phase === 'pre_roll' &&
     !match.hasAttackedThisTurn &&
+    !onCooldown &&
     player.frozenTurns === 0;
 
   const preview =
@@ -144,11 +146,18 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
           {tab === 'attacks' ? (
             <>
               <p className="text-[11px] text-slate-400">
-                {canAttackNow
-                  ? 'Select any unlocked attack before rolling your dice:'
-                  : isTurn && match.hasAttackedThisTurn
-                  ? 'Already attacked this turn — close drawer and tap your 3D die!'
-                  : 'Attacks can be fired before rolling on your turn.'}
+                {onCooldown ? (
+                  <span className="font-semibold text-amber-300">
+                    Attack cooldown: wait {player.attackCooldownTurns} more turn
+                    {player.attackCooldownTurns > 1 ? 's' : ''} before your next attack.
+                  </span>
+                ) : canAttackNow ? (
+                  'Select any unlocked attack before rolling your dice:'
+                ) : isTurn && match.hasAttackedThisTurn ? (
+                  'Already attacked this turn — close drawer and tap your 3D die!'
+                ) : (
+                  'Attacks can be fired before rolling on your turn.'
+                )}
               </p>
 
               {/* Hero XP Attacks */}

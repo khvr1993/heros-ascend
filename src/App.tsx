@@ -15,6 +15,12 @@ import {
   rollDiceForStance,
 } from './game/engine';
 import {
+  clearSavedMatchFromIndexedDB,
+  loadMatchFromIndexedDB,
+  SavedMatchSnapshot,
+  saveMatchToIndexedDB,
+} from './game/storage';
+import {
   AppScreenState,
   AttackSelection,
   GameMode,
@@ -24,7 +30,7 @@ import {
 } from './game/types';
 import { AttackClashFX, AttackClashOverlay, ClashOutcomeKind } from './components/AttackClashOverlay';
 import { DiceThrowFX, DiceThrowOverlay } from './components/DiceThrowOverlay';
-import { HeroBoard } from './components/HeroBoard';
+import { HeroBoard, MoveTrailFX } from './components/HeroBoard';
 import { HeroInspectorModal } from './components/HeroInspectorModal';
 import { MobilePowerDrawer } from './components/MobilePowerDrawer';
 import { CodexModal, InventorySwapModal, PauseModal, VictoryModal } from './components/Modals';
@@ -133,13 +139,19 @@ export default function App() {
   } | null>(null);
   const [impactSlot, setImpactSlot] = useState<0 | 1 | null>(null);
   const [clashFx, setClashFx] = useState<AttackClashFX | null>(null);
+  const [moveTrailFx, setMoveTrailFx] = useState<MoveTrailFX | null>(null);
   const [diceThrowFx, setDiceThrowFx] = useState<DiceThrowFX | null>(null);
+  const [savedMatch, setSavedMatch] = useState<SavedMatchSnapshot | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
   const [codexOpen, setCodexOpen] = useState<boolean>(false);
 
   const timersRef = useRef<number[]>([]);
   const clashIdRef = useRef<number>(1);
+  const trailIdRef = useRef<number>(1);
   const throwIdRef = useRef<number>(1);
+  const matchRef = useRef<MatchState>(match);
+  matchRef.current = match;
+  const pendingAfterClashRef = useRef<(() => void) | null>(null);
 
   const clearAllTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -176,6 +188,34 @@ export default function App() {
     document.body.dataset.state = screen;
   }, [screen]);
 
+  // Load any saved in-progress match from IndexedDB on initial load
+  useEffect(() => {
+    let active = true;
+    loadMatchFromIndexedDB().then((snapshot) => {
+      if (active && snapshot) {
+        setSavedMatch(snapshot);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Auto-save ongoing match progress to IndexedDB so page reloads never lose progress
+  useEffect(() => {
+    if ((screen === 'playing' || screen === 'paused') && match.phase !== 'victory') {
+      const snapshot: SavedMatchSnapshot = {
+        match,
+        diceValues,
+        rollCounts,
+        flipP2Tabletop,
+        savedAt: Date.now(),
+      };
+      setSavedMatch(snapshot);
+      void saveMatchToIndexedDB(snapshot);
+    }
+  }, [diceValues, flipP2Tabletop, match, rollCounts, screen]);
+
   // Sync display positions whenever match finishes non-step position changes (warps, knockbacks, collapses)
   useEffect(() => {
     if (match.phase !== 'animating') {
@@ -183,6 +223,8 @@ export default function App() {
     }
     if (match.phase === 'victory' && screen === 'playing') {
       soundEngine.playVictory();
+      setSavedMatch(null);
+      void clearSavedMatchFromIndexedDB();
       setScreen('gameover');
     }
   }, [match, screen]);
@@ -195,15 +237,110 @@ export default function App() {
     [schedule]
   );
 
+  const activeClashIdRef = useRef<number | null>(null);
+
+  const dismissClashOverlay = useCallback(() => {
+    activeClashIdRef.current = null;
+    setClashFx(null);
+    const nextStep = pendingAfterClashRef.current;
+    pendingAfterClashRef.current = null;
+    if (nextStep) {
+      nextStep();
+    }
+  }, []);
+
   const triggerClashAnimation = useCallback(
-    (fxData: Omit<AttackClashFX, 'id'>) => {
+    (fxData: Omit<AttackClashFX, 'id'>, onAfterClash?: () => void, durationMs = 1400) => {
       const id = clashIdRef.current++;
+      activeClashIdRef.current = id;
+      pendingAfterClashRef.current = onAfterClash ?? null;
       setClashFx({ ...fxData, id });
       schedule(() => {
-        setClashFx((current) => (current?.id === id ? null : current));
-      }, 1650);
+        if (activeClashIdRef.current === id) {
+          activeClashIdRef.current = null;
+          setClashFx(null);
+          const nextStep = pendingAfterClashRef.current;
+          pendingAfterClashRef.current = null;
+          if (nextStep) {
+            schedule(nextStep, 20);
+          }
+        }
+      }, durationMs);
     },
     [schedule]
+  );
+
+  // Smooth tile-by-tile movement animation with visible Tile X -> Tile Y trail on the board
+  const animateBoardShift = useCallback(
+    (
+      slot: 0 | 1,
+      heroName: string,
+      fromTile: number,
+      toTile: number,
+      tone: MoveTrailFX['tone'],
+      onDone: () => void
+    ) => {
+      if (fromTile === toTile) {
+        onDone();
+        return;
+      }
+
+      const trailId = trailIdRef.current++;
+      setMoveTrailFx({
+        id: trailId,
+        slot,
+        fromTile,
+        toTile,
+        tone,
+        label: `${heroName}: Tile ${fromTile} → ${toTile}`,
+      });
+
+      const dist = Math.abs(toTile - fromTile);
+      const dir = toTile > fromTile ? 1 : -1;
+      const steps: number[] = [];
+      if (dist <= 8) {
+        for (let i = 1; i <= dist; i++) {
+          steps.push(fromTile + dir * i);
+        }
+      } else {
+        const hopCount = 8;
+        for (let i = 1; i <= hopCount; i++) {
+          const tile =
+            i === hopCount
+              ? toTile
+              : Math.round(fromTile + ((toTile - fromTile) * i) / hopCount);
+          if (steps[steps.length - 1] !== tile) {
+            steps.push(tile);
+          }
+        }
+      }
+
+      const stepMs = dist <= 8 ? 220 : 145;
+      const startDelay = 160;
+
+      steps.forEach((tile, idx) => {
+        schedule(() => {
+          soundEngine.playStepHop(idx + 1);
+          setDisplayPositions((prev) =>
+            slot === 0 ? [tile, prev[1]] : [prev[0], tile]
+          );
+        }, startDelay + idx * stepMs);
+      });
+
+      const landingMs = startDelay + steps.length * stepMs;
+      schedule(() => {
+        if (tone !== 'boost') {
+          triggerImpactFlash(slot);
+        }
+      }, landingMs);
+
+      // Keep the Tile X -> Y trail visible briefly after landing so movement is unmistakable
+      schedule(() => {
+        setMoveTrailFx((curr) => (curr?.id === trailId ? null : curr));
+        onDone();
+      }, landingMs + 850);
+    },
+    [schedule, triggerImpactFlash]
   );
 
   const startNewMatch = useCallback(
@@ -214,6 +351,8 @@ export default function App() {
       nextDiceModes = diceModesEnabled
     ) => {
       clearAllTimers();
+      activeClashIdRef.current = null;
+      pendingAfterClashRef.current = null;
       soundEngine.stopVoiceover();
       const fresh = createInitialMatch(nextP1, nextP2, nextMode, nextDiceModes);
       setMatch(fresh);
@@ -224,6 +363,7 @@ export default function App() {
       setInspectedSlot(null);
       setMobileDrawer(null);
       setClashFx(null);
+      setMoveTrailFx(null);
       setDiceThrowFx(null);
       setDiceRolling(false);
       setCodexOpen(false);
@@ -235,6 +375,42 @@ export default function App() {
     },
     [clearAllTimers, diceModesEnabled, mode, p1Hero, p2Hero]
   );
+
+  const handleResumeSavedMatch = useCallback(() => {
+    if (!savedMatch) return;
+    clearAllTimers();
+    activeClashIdRef.current = null;
+    pendingAfterClashRef.current = null;
+    soundEngine.stopVoiceover();
+
+    const restored = savedMatch.match;
+    setP1Hero(restored.players[0].heroId);
+    setP2Hero(restored.players[1].heroId);
+    setMode(restored.mode);
+    setDiceModesEnabled(restored.diceModesEnabled);
+    setMatch(restored);
+    setDisplayPositions([restored.players[0].position, restored.players[1].position]);
+    setDiceValues(savedMatch.diceValues);
+    setRollCounts(savedMatch.rollCounts);
+    setFlipP2Tabletop(savedMatch.flipP2Tabletop);
+    setStance('standard');
+    setSelectedAttack(null);
+    setHoveredAttack(null);
+    setInspectedSlot(null);
+    setMobileDrawer(null);
+    setClashFx(null);
+    setMoveTrailFx(null);
+    setDiceThrowFx(null);
+    setDiceRolling(false);
+    setCodexOpen(false);
+    setScreen('playing');
+    document.body.dataset.state = 'playing';
+  }, [clearAllTimers, savedMatch]);
+
+  const handleDiscardSavedMatch = useCallback(() => {
+    setSavedMatch(null);
+    void clearSavedMatchFromIndexedDB();
+  }, []);
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -290,9 +466,9 @@ export default function App() {
       });
       setMatch((prev) => ({ ...prev, phase: 'animating' }));
 
-      // Synchronized tabletop impact sound as the 3D die slams onto the sheet
+      // Synchronized superhero landing impact sound as the 3D die slams onto the board
       schedule(() => {
-        soundEngine.playDiceBounce();
+        soundEngine.playDiceBounce(activePlayer.heroId);
       }, 490);
 
       // Wait for pop-out 3D die throw, bounce, and standing readout, then hop tile-by-tile
@@ -313,51 +489,101 @@ export default function App() {
           }, (i - 1) * stepMs);
         }
 
-        // After hops finish, resolve XP charge + tile effect / clash and auto-pass turn
+        // After hops finish, resolve XP charge + tile effect / clash and animate any secondary push/warp
         schedule(() => {
-          setMatch((prev) => {
-            const next = resolveDiceMove(prev, effectiveStance, dieFace, steps, hpCost, xpGain);
-            const tone = next.banner?.tone;
-            const oppSlot: 0 | 1 = prev.activeSlot === 0 ? 1 : 0;
-            if (tone === 'self') soundEngine.playPowerUp();
-            else if (tone === 'hazard') soundEngine.playHazard();
-            else if (tone === 'collapse') {
-              soundEngine.playCollapse();
-              triggerImpactFlash(prev.activeSlot);
-            } else if (tone === 'clash') {
-              soundEngine.playAttackHit();
-              soundEngine.announceClash(
-                HEROES[prev.players[prev.activeSlot].heroId].name,
-                prev.players[prev.activeSlot].heroId,
-                HEROES[prev.players[oppSlot].heroId].name
-              );
-              triggerImpactFlash(oppSlot);
-              triggerClashAnimation({
-                attackerSlot: prev.activeSlot,
+          const latest = matchRef.current;
+          const next = resolveDiceMove(latest, effectiveStance, dieFace, steps, hpCost, xpGain);
+          const tone = next.banner?.tone;
+          const oppSlot: 0 | 1 = latest.activeSlot === 0 ? 1 : 0;
+          const oppBefore = latest.players[oppSlot].position;
+          const oppAfter = next.players[oppSlot].position;
+          const activeAfter = next.players[latest.activeSlot].position;
+          const finalPhase = next.phase;
+
+          setStance('standard');
+
+          if (tone === 'clash') {
+            soundEngine.playAttackHit();
+            soundEngine.announceClash(
+              HEROES[latest.players[latest.activeSlot].heroId].name,
+              latest.players[latest.activeSlot].heroId,
+              HEROES[latest.players[oppSlot].heroId].name
+            );
+            // Hold phase as 'animating' so rival stays at pre-knockback tile during clash overlay
+            setMatch({ ...next, phase: 'animating' });
+            triggerClashAnimation(
+              {
+                attackerSlot: latest.activeSlot,
                 defenderSlot: oppSlot,
-                attackerHeroId: prev.players[prev.activeSlot].heroId,
-                defenderHeroId: prev.players[oppSlot].heroId,
+                attackerHeroId: latest.players[latest.activeSlot].heroId,
+                defenderHeroId: latest.players[oppSlot].heroId,
                 fromTile: endPos,
                 toTile: endPos,
                 powerName: 'Head-to-Head Hero Clash',
                 attackSticker: 'storm_surge',
                 outcome: 'clash',
-                headline: `${HEROES[prev.players[prev.activeSlot].heroId].name} Slams ${HEROES[prev.players[oppSlot].heroId].name}!`,
+                headline: `${HEROES[latest.players[latest.activeSlot].heroId].name} Slams ${HEROES[latest.players[oppSlot].heroId].name}!`,
                 subline:
                   next.banner?.detail ?? 'Dealt 10 HP bump damage and pushed rival back 2 tiles!',
-                boardCallout: 'CLASH -10 HP!',
+                boardCallout:
+                  oppBefore !== oppAfter
+                    ? `TILE ${oppBefore} → ${oppAfter}`
+                    : 'CLASH -10 HP!',
                 beamColor: '#F59E0B',
-              });
-            }
-            return next;
-          });
-          setStance('standard');
+              },
+              () => {
+                if (oppBefore !== oppAfter) {
+                  animateBoardShift(
+                    oppSlot,
+                    HEROES[latest.players[oppSlot].heroId].name,
+                    oppBefore,
+                    oppAfter,
+                    'knockback',
+                    () => setMatch((curr) => ({ ...curr, phase: finalPhase }))
+                  );
+                } else {
+                  triggerImpactFlash(oppSlot);
+                  setMatch((curr) => ({ ...curr, phase: finalPhase }));
+                }
+              }
+            );
+            return;
+          }
+
+          if (tone === 'self') soundEngine.playPowerUp();
+          else if (tone === 'hazard') soundEngine.playHazard();
+          else if (tone === 'collapse') soundEngine.playCollapse();
+
+          // If landing on a self-boost, hazard, or collapse moved the active hero further, animate Tile X -> Y!
+          if (activeAfter !== endPos) {
+            setMatch({ ...next, phase: 'animating' });
+            animateBoardShift(
+              latest.activeSlot,
+              HEROES[latest.players[latest.activeSlot].heroId].name,
+              endPos,
+              activeAfter,
+              tone === 'collapse'
+                ? 'collapse'
+                : activeAfter > endPos
+                ? 'boost'
+                : 'knockback',
+              () => setMatch((curr) => ({ ...curr, phase: finalPhase }))
+            );
+            return;
+          }
+
+          if (tone === 'collapse') {
+            triggerImpactFlash(latest.activeSlot);
+          }
+          setMatch(next);
         }, totalHops * stepMs + 90);
       }, tumbleMs);
     },
     [
+      animateBoardShift,
       diceRolling,
       match.activeSlot,
+      match.diceModesEnabled,
       match.phase,
       match.players,
       schedule,
@@ -368,93 +594,187 @@ export default function App() {
     ]
   );
 
-  // Confirm & launch Pre-Roll Attack (Auto-Defense applies best shield immediately!)
+  // Confirm & launch Pre-Roll Attack:
+  // Step 1: Announce attack + comic clash overlay (board tokens stay at pre-attack positions!)
+  // Step 2: After overlay closes, visibly hop moved character tile-by-tile from Tile X -> Tile Y with trail!
   const handleLaunchAttack = useCallback(
     (selection: AttackSelection) => {
-      if (match.phase !== 'pre_roll' || match.hasAttackedThisTurn) return;
+      if (
+        match.phase !== 'pre_roll' ||
+        match.hasAttackedThisTurn ||
+        match.players[match.activeSlot].attackCooldownTurns > 0 ||
+        diceRolling ||
+        clashFx
+      ) {
+        return;
+      }
 
       setSelectedAttack(null);
       setHoveredAttack(null);
 
-      setMatch((prev) => {
-        const next = initiateAttack(prev, selection);
-        const res = next.lastAttackOutcome;
-        if (res && res.id !== prev.lastAttackOutcome?.id) {
-          const attackDef = ATTACK_POWERS[res.attackId];
-          const defenseDef = res.defenseUsedId ? DEFENSE_POWERS[res.defenseUsedId] : null;
-          const attacker = prev.players[res.attackerSlot];
-          const defender = prev.players[res.defenderSlot];
+      const prev = match;
+      const prePositions: [number, number] = [
+        prev.players[0].position,
+        prev.players[1].position,
+      ];
+      const next = initiateAttack(prev, selection);
+      const res = next.lastAttackOutcome;
 
-          let clashKind: ClashOutcomeKind = 'hit';
-          let beamColor = ATTACK_BEAM_COLORS[res.attackId] ?? '#EF4444';
+      if (!res || res.id === prev.lastAttackOutcome?.id) {
+        setMatch(next);
+        return;
+      }
 
+      const attackDef = ATTACK_POWERS[res.attackId];
+      const defenseDef = res.defenseUsedId ? DEFENSE_POWERS[res.defenseUsedId] : null;
+      const attacker = prev.players[res.attackerSlot];
+      const defender = prev.players[res.defenderSlot];
+      const finalPhase = next.phase;
+
+      // Determine which hero moved on the board (defender knockback/dodge/collapse, or attacker on reflect)
+      const movedSlot: 0 | 1 | null =
+        next.players[res.defenderSlot].position !== prePositions[res.defenderSlot]
+          ? res.defenderSlot
+          : next.players[res.attackerSlot].position !== prePositions[res.attackerSlot]
+          ? res.attackerSlot
+          : null;
+      const moveFrom = movedSlot !== null ? prePositions[movedSlot] : null;
+      const moveTo = movedSlot !== null ? next.players[movedSlot].position : null;
+
+      let clashKind: ClashOutcomeKind = 'hit';
+      let beamColor = ATTACK_BEAM_COLORS[res.attackId] ?? '#EF4444';
+
+      // Play this specific attack's unique superhero sound effect!
+      soundEngine.playAttackSound(res.attackId);
+
+      if (res.outcome === 'reflected') {
+        clashKind = 'reflected';
+        beamColor = '#818CF8';
+        schedule(() => soundEngine.playShieldBlock(), 180);
+      } else if (res.outcome === 'dodged') {
+        clashKind = 'dodged';
+        beamColor = '#34D399';
+        schedule(() => soundEngine.playShieldBlock(), 180);
+      } else if (res.outcome === 'blocked' || res.outcome === 'mitigated') {
+        clashKind = 'blocked';
+        beamColor = '#38BDF8';
+        schedule(() => soundEngine.playShieldBlock(), 180);
+      } else if (res.outcome === 'collapse') {
+        clashKind = 'collapse';
+        schedule(() => soundEngine.playCollapse(), 240);
+      } else {
+        clashKind = 'hit';
+      }
+
+      // Hold tokens at pre-attack positions while Step 1 (Attack Announcement) plays
+      setDisplayPositions(prePositions);
+      setMatch({ ...next, phase: 'animating' });
+
+      const runPostAnnouncementMove = () => {
+        if (movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo) {
+          const movedHeroName = HEROES[next.players[movedSlot].heroId].name;
+          const moveTone: MoveTrailFX['tone'] =
+            res.outcome === 'collapse'
+              ? 'collapse'
+              : moveTo > moveFrom
+              ? 'boost'
+              : 'knockback';
+          animateBoardShift(movedSlot, movedHeroName, moveFrom, moveTo, moveTone, () => {
+            setMatch((curr) => ({ ...curr, phase: finalPhase }));
+          });
+        } else {
           if (res.outcome === 'reflected') {
-            clashKind = 'reflected';
-            beamColor = '#818CF8';
-            soundEngine.playShieldBlock();
             triggerImpactFlash(res.attackerSlot);
-          } else if (res.outcome === 'dodged') {
-            clashKind = 'dodged';
-            beamColor = '#34D399';
-            soundEngine.playShieldBlock();
-          } else if (res.outcome === 'blocked' || res.outcome === 'mitigated') {
-            clashKind = 'blocked';
-            beamColor = '#38BDF8';
-            soundEngine.playShieldBlock();
-          } else if (res.outcome === 'collapse') {
-            clashKind = 'collapse';
-            soundEngine.playCollapse();
-            triggerImpactFlash(res.defenderSlot);
-          } else {
-            clashKind = 'hit';
-            soundEngine.playAttackHit();
+          } else if (res.outcome === 'hit' || res.outcome === 'collapse' || res.outcome === 'frozen') {
             triggerImpactFlash(res.defenderSlot);
           }
-
-          if (attackDef) {
-            soundEngine.announceAttack({
-              attackerName: HEROES[attacker.heroId].name,
-              attackerHeroId: attacker.heroId,
-              attackName: attackDef.name,
-              outcome: res.outcome,
-              defenseName: defenseDef?.name ?? null,
-            });
-
-            triggerClashAnimation({
-              attackerSlot: res.attackerSlot,
-              defenderSlot: res.defenderSlot,
-              attackerHeroId: attacker.heroId,
-              defenderHeroId: defender.heroId,
-              fromTile: res.fromTile,
-              toTile: res.toTile,
-              powerName: defenseDef
-                ? `${attackDef.name} vs Auto ${defenseDef.name}`
-                : `${attackDef.name}${attackDef.xpCost > 0 ? ` (${attackDef.xpCost} XP)` : ''}`,
-              attackSticker: attackDef.sticker,
-              defenseSticker: defenseDef?.sticker,
-              outcome: clashKind,
-              headline: res.headline,
-              subline: res.subline,
-              boardCallout: res.boardCallout,
-              beamColor,
-            });
-          }
+          setMatch((curr) => ({ ...curr, phase: finalPhase }));
         }
-        return next;
-      });
+      };
+
+      if (attackDef) {
+        soundEngine.announceAttack({
+          attackerName: HEROES[attacker.heroId].name,
+          attackerHeroId: attacker.heroId,
+          attackName: attackDef.name,
+          outcome: res.outcome,
+          defenseName: defenseDef?.name ?? null,
+        });
+
+        const moveSuffix =
+          movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo
+            ? ` · Tile ${moveFrom} → ${moveTo}`
+            : '';
+
+        triggerClashAnimation(
+          {
+            attackerSlot: res.attackerSlot,
+            defenderSlot: res.defenderSlot,
+            attackerHeroId: attacker.heroId,
+            defenderHeroId: defender.heroId,
+            fromTile: res.fromTile,
+            toTile: res.toTile,
+            powerName: defenseDef
+              ? `${attackDef.name} vs Auto ${defenseDef.name}`
+              : `${attackDef.name}${attackDef.xpCost > 0 ? ` (${attackDef.xpCost} XP)` : ''}`,
+            attackSticker: attackDef.sticker,
+            defenseSticker: defenseDef?.sticker,
+            outcome: clashKind,
+            headline: res.headline,
+            subline: `${res.subline}${moveSuffix}`,
+            boardCallout:
+              movedSlot !== null && moveFrom !== null && moveTo !== null && moveFrom !== moveTo
+                ? `TILE ${moveFrom} → ${moveTo}`
+                : res.boardCallout,
+            beamColor,
+          },
+          runPostAnnouncementMove,
+          1350
+        );
+      } else {
+        runPostAnnouncementMove();
+      }
     },
-    [match.hasAttackedThisTurn, match.phase, triggerClashAnimation, triggerImpactFlash]
+    [
+      animateBoardShift,
+      clashFx,
+      diceRolling,
+      match,
+      schedule,
+      triggerClashAnimation,
+      triggerImpactFlash,
+    ]
   );
 
   const handleUseSignature = useCallback(() => {
-    if (match.phase !== 'pre_roll') return;
-    const current = match.players[match.activeSlot];
+    if (match.phase !== 'pre_roll' || diceRolling || clashFx) return;
+    const prev = match;
+    const activeSlot = prev.activeSlot;
+    const current = prev.players[activeSlot];
     const hero = HEROES[current.heroId];
+    const fromTile = current.position;
+
     soundEngine.playPowerUp();
     soundEngine.announceSignature(hero.name, current.heroId, hero.signatureName);
     setSelectedAttack(null);
-    setMatch((prev) => activateHeroSignature(prev));
-  }, [match.activeSlot, match.phase, match.players]);
+
+    const next = activateHeroSignature(prev);
+    const toTile = next.players[activeSlot].position;
+    const finalPhase = next.phase;
+
+    if (fromTile !== toTile) {
+      setDisplayPositions([prev.players[0].position, prev.players[1].position]);
+      setMatch({ ...next, phase: 'animating' });
+      // Brief pause so the signature name voiceover leads into the on-board tile-by-tile movement!
+      schedule(() => {
+        animateBoardShift(activeSlot, hero.name, fromTile, toTile, 'boost', () => {
+          setMatch((curr) => ({ ...curr, phase: finalPhase }));
+        });
+      }, 360);
+    } else {
+      setMatch(next);
+    }
+  }, [animateBoardShift, clashFx, diceRolling, match, schedule]);
 
   const handleInventorySwap = useCallback((replaceIdx: number | null) => {
     setMatch((prev) => resolveInventorySwap(prev, replaceIdx));
@@ -571,12 +891,13 @@ export default function App() {
       !previewSelection ||
       activePlayer.isAi ||
       match.hasAttackedThisTurn ||
+      activePlayer.attackCooldownTurns > 0 ||
       match.phase !== 'pre_roll'
     ) {
       return null;
     }
     return previewAttackOutcome(match, match.activeSlot, previewSelection);
-  }, [activePlayer.isAi, match, previewSelection]);
+  }, [activePlayer.attackCooldownTurns, activePlayer.isAi, match, previewSelection]);
 
   if (screen === 'title') {
     return (
@@ -586,10 +907,13 @@ export default function App() {
           p2Hero={p2Hero}
           mode={mode}
           diceModesEnabled={diceModesEnabled}
+          savedMatch={savedMatch}
           onSelectP1={setP1Hero}
           onSelectP2={setP2Hero}
           onSelectMode={setMode}
           onToggleDiceModes={setDiceModesEnabled}
+          onResumeSavedMatch={handleResumeSavedMatch}
+          onDiscardSavedMatch={handleDiscardSavedMatch}
           onStart={() => startNewMatch()}
           onOpenCodex={() => setCodexOpen(true)}
         />
@@ -759,7 +1083,7 @@ export default function App() {
           Mobile / Portrait Tablet (<lg): P2 Compact Bar (Top, Die Top-Right) -> Auto-Fit 10x10 Board -> P1 Compact Bar (Bottom, Die Bottom-Left) */}
       <div className="mx-auto flex w-full max-w-[1420px] min-h-0 flex-1 flex-col justify-between gap-1.5 lg:grid lg:grid-cols-[248px_minmax(0,1fr)_248px] xl:grid-cols-[295px_minmax(0,1fr)_295px] lg:items-start lg:gap-3 xl:gap-3.5">
         {/* Player 1 Dock */}
-        <div className="order-3 shrink-0 lg:order-1 lg:max-h-full lg:overflow-y-auto">
+        <div className="order-3 shrink-0 lg:order-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
           <PlayerDock
             player={match.players[0]}
             match={match}
@@ -786,6 +1110,7 @@ export default function App() {
             attackPreview={attackPreview}
             impactSlot={impactSlot}
             clashFx={clashFx}
+            moveTrailFx={moveTrailFx}
           />
 
           {/* Pre-Roll Tactical Attack Preview & Confirm Bar (desktop / non-drawer flow) */}
@@ -858,7 +1183,7 @@ export default function App() {
         </div>
 
         {/* Player 2 / CPU Dock */}
-        <div className="order-1 shrink-0 lg:order-3 lg:max-h-full lg:overflow-y-auto">
+        <div className="order-1 shrink-0 lg:order-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
           <PlayerDock
             player={match.players[1]}
             match={match}
@@ -950,7 +1275,7 @@ export default function App() {
       <DiceThrowOverlay fx={diceThrowFx} />
 
       {/* Hero vs Hero Attack Clash Animation Overlay */}
-      <AttackClashOverlay fx={clashFx} onDismiss={() => setClashFx(null)} />
+      <AttackClashOverlay fx={clashFx} onDismiss={dismissClashOverlay} />
 
       {/* Power Codex & Rules Modal */}
       {codexOpen && <CodexModal onClose={() => setCodexOpen(false)} />}

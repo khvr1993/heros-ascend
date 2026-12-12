@@ -139,6 +139,7 @@ export interface PlayerState {
   attacks: string[];          // Bonus board AttackPower IDs, max 3 (0 XP cost)
   defenses: string[];         // Auto-applied DefensePower IDs, max 3
   frozenTurns: number;        // If > 0, skips next turn
+  attackCooldownTurns: number; // Turns player must wait before attacking again (2 turns after each attack)
   signatureUsed: boolean;
   spiderSenseReady: boolean;  // Spider-Man passive
   stats: PlayerStats;

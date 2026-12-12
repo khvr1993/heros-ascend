@@ -1,5 +1,7 @@
 import React from 'react';
+import { Play, Trash2 } from 'lucide-react';
 import { HERO_LIST, HEROES } from '../game/catalog';
+import { SavedMatchSnapshot } from '../game/storage';
 import { GameMode, HeroId } from '../game/types';
 import { HeroAscentEmblem, PowerSticker } from './PowerStickers';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,10 +11,13 @@ interface TitleScreenProps {
   p2Hero: HeroId;
   mode: GameMode;
   diceModesEnabled: boolean;
+  savedMatch: SavedMatchSnapshot | null;
   onSelectP1: (hero: HeroId) => void;
   onSelectP2: (hero: HeroId) => void;
   onSelectMode: (mode: GameMode) => void;
   onToggleDiceModes: (enabled: boolean) => void;
+  onResumeSavedMatch: () => void;
+  onDiscardSavedMatch: () => void;
   onStart: () => void;
   onOpenCodex: () => void;
 }
@@ -22,10 +27,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   p2Hero,
   mode,
   diceModesEnabled,
+  savedMatch,
   onSelectP1,
   onSelectP2,
   onSelectMode,
   onToggleDiceModes,
+  onResumeSavedMatch,
+  onDiscardSavedMatch,
   onStart,
   onOpenCodex,
 }) => {
@@ -141,6 +149,61 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </span>
             </button>
 
+            {/* Saved Match Resume Card (loaded from IndexedDB) */}
+            {savedMatch && (
+              <div
+                data-testid="saved-match-card"
+                className="flex w-full max-w-md flex-col gap-2.5 rounded-xl border-2 border-emerald-400/60 bg-gradient-to-br from-emerald-950/55 via-[#111C28] to-[#0E1622] p-3.5 shadow-[0_8px_28px_rgba(16,185,129,0.18)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold tracking-wider text-emerald-300 uppercase">
+                    Saved Match In Progress · Turn {savedMatch.match.turnNumber}
+                  </span>
+                  <span className="font-mono-num text-[10px] font-semibold text-slate-400">
+                    {savedMatch.match.mode === 'ai' ? '1P vs AI' : '2P Local'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-200">
+                  <span className="truncate font-semibold">
+                    <span className="text-amber-300">
+                      {HEROES[savedMatch.match.players[0].heroId].name}
+                    </span>{' '}
+                    <span className="font-mono-num text-slate-400">
+                      (T{savedMatch.match.players[0].position})
+                    </span>
+                    {' vs '}
+                    <span className="text-sky-300">
+                      {HEROES[savedMatch.match.players[1].heroId].name}
+                    </span>{' '}
+                    <span className="font-mono-num text-slate-400">
+                      (T{savedMatch.match.players[1].position})
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="resume-match-btn"
+                    onClick={onResumeSavedMatch}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-xs font-extrabold tracking-wide text-slate-950 shadow-[0_4px_16px_rgba(52,211,153,0.3)] transition-colors hover:bg-emerald-300 cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Resume Match
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="discard-save-btn"
+                    onClick={onDiscardSavedMatch}
+                    aria-label="Discard saved match"
+                    title="Discard saved match"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-[#0C1320] text-slate-400 transition-colors hover:border-red-400/50 hover:text-red-300 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Primary CTA + Secondary Codex Button */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
@@ -149,7 +212,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onClick={onStart}
                 className="rounded-lg bg-amber-400 px-7 py-3.5 text-sm font-extrabold tracking-wide text-slate-950 shadow-[0_6px_24px_rgba(245,158,11,0.3)] transition-transform duration-150 hover:bg-amber-300 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D14]"
               >
-                Start Match
+                {savedMatch ? 'Start New Match' : 'Start Match'}
               </button>
               <button
                 type="button"

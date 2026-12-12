@@ -63,11 +63,13 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
   const isTurn = match.activeSlot === player.slot && match.phase !== 'victory';
 
   const canTapDice = isTurn && !player.isAi && match.phase === 'pre_roll' && !diceRolling;
+  const onCooldown = player.attackCooldownTurns > 0;
   const canAttackNow =
     isTurn &&
     !player.isAi &&
     match.phase === 'pre_roll' &&
     !match.hasAttackedThisTurn &&
+    !onCooldown &&
     player.frozenTurns === 0;
   const canUseSignature =
     isTurn &&
@@ -94,7 +96,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
     ? 'Moving hero...'
     : player.frozenTurns > 0
     ? 'Tap die to thaw'
-    : readyAttacks > 0 && !match.hasAttackedThisTurn
+    : readyAttacks > 0 && canAttackNow
     ? 'Attack first or tap die'
     : 'Tap die to roll';
 
@@ -111,7 +113,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
   const diceStation = (
     <div
       data-testid={`dice-station-p${player.slot + 1}`}
-      className={`rounded-xl border p-2.5 transition-all duration-300 ${
+      className={`shrink-0 rounded-xl border p-2.5 transition-all duration-300 ${
         isTurn
           ? isP2
             ? 'border-sky-300/80 bg-[#12263C] shadow-[0_0_18px_rgba(56,189,248,0.2)]'
@@ -359,13 +361,19 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
             data-testid={`mobile-attacks-p${player.slot + 1}`}
             onClick={() => onOpenMobileDrawer?.(player.slot, 'attacks')}
             className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
-              readyAttacks > 0 && canAttackNow
+              onCooldown
+                ? 'border-amber-400/35 bg-amber-950/20 text-amber-200/85'
+                : readyAttacks > 0 && canAttackNow
                 ? 'border-red-400/70 bg-red-500/20 text-red-100'
                 : 'border-white/10 bg-[#0A0F19] text-slate-300'
             }`}
           >
             <Swords className="h-3 w-3 text-red-300 shrink-0" />
-            <span>Atk {readyAttacks}</span>
+            <span>
+              {onCooldown
+                ? `Wait ${player.attackCooldownTurns}T`
+                : `Atk ${readyAttacks}`}
+            </span>
           </button>
 
           <button
@@ -421,7 +429,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         data-testid={`dock-p${player.slot + 1}`}
         data-active-turn={isTurn ? 'true' : 'false'}
         aria-label={`${player.name} status and powers`}
-        className={`hidden lg:flex flex-col gap-3 rounded-xl p-3.5 transition-all duration-300 ${
+        className={`hidden lg:flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-xl p-3 transition-all duration-300 ${
           flippedForTabletop ? 'rotate-180' : ''
         } ${
           isTurn
@@ -434,7 +442,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         {/* Active Turn Banner Header inside Desktop Dock */}
         {isTurn && (
           <div
-            className={`-mx-1 -mt-1 flex items-center justify-between rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-slate-950 ${
+            className={`shrink-0 -mx-0.5 -mt-0.5 flex items-center justify-between rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-slate-950 ${
               isP2 ? 'bg-sky-400' : 'bg-amber-400'
             }`}
           >
@@ -454,7 +462,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         data-testid={`inspect-hero-p${player.slot + 1}`}
         onClick={() => onInspectHero(player.slot)}
         aria-label={`Inspect ${hero.name} attacks and XP (${player.xp} of ${player.maxXp} XP)`}
-        className="group flex w-full items-center gap-3 rounded-lg p-1 -m-1 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+        className="group shrink-0 flex w-full items-center gap-3 rounded-lg p-1 -m-1 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
       >
         <div
           className="relative h-13 w-13 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14] transition-transform duration-150 group-hover:scale-105"
@@ -505,7 +513,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
       </button>
 
       {/* Vitality + Power XP Bars */}
-      <div className="space-y-2.5">
+      <div className="shrink-0 space-y-2">
         {/* Vitality HP Bar */}
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px]">
@@ -577,13 +585,17 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
       </div>
 
       {/* Collapsible Attacks Accordion (Collapsed by default!) */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#0B101A]/90 overflow-hidden">
+      <div
+        className={`flex min-h-0 flex-col rounded-lg border border-white/[0.08] bg-[#0B101A]/90 overflow-hidden ${
+          attacksOpen ? 'shrink' : 'shrink-0'
+        }`}
+      >
         <button
           type="button"
           data-testid={`toggle-attacks-p${player.slot + 1}`}
           aria-expanded={attacksOpen}
           onClick={() => setAttacksOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+          className="shrink-0 flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
         >
           <span className="flex items-center gap-1.5 text-xs font-bold text-red-300">
             <Swords className="h-3.5 w-3.5" />
@@ -591,11 +603,18 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
           </span>
           <span className="flex items-center gap-2">
             <span
+              data-testid={`attack-status-p${player.slot + 1}`}
               className={`font-mono-num text-[11px] font-bold ${
-                readyAttacks > 0 ? 'text-amber-300' : 'text-slate-500'
+                onCooldown
+                  ? 'text-amber-300'
+                  : readyAttacks > 0
+                  ? 'text-emerald-300'
+                  : 'text-slate-500'
               }`}
             >
-              {readyAttacks} Ready
+              {onCooldown
+                ? `Wait ${player.attackCooldownTurns}T`
+                : `${readyAttacks} Ready`}
             </span>
             {attacksOpen ? (
               <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
@@ -606,13 +625,23 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         </button>
 
         {attacksOpen && (
-          <div className="space-y-1.5 border-t border-white/[0.06] p-2">
+          <div
+            data-testid={`attacks-list-p${player.slot + 1}`}
+            className="flex-1 min-h-0 max-h-[195px] overflow-y-auto space-y-1.5 border-t border-white/[0.06] p-2"
+          >
             <div className="px-1 text-[10px] text-slate-400">
-              {canAttackNow
-                ? 'Tap an unlocked attack BEFORE rolling dice:'
-                : isTurn && match.hasAttackedThisTurn
-                ? 'Attacked this turn — tap your 3D die to roll!'
-                : 'Use unlocked attacks before rolling on your turn.'}
+              {onCooldown ? (
+                <span className="font-semibold text-amber-300">
+                  Attack cooldown: wait {player.attackCooldownTurns} more turn
+                  {player.attackCooldownTurns > 1 ? 's' : ''} before attacking again.
+                </span>
+              ) : canAttackNow ? (
+                'Tap an unlocked attack BEFORE rolling dice:'
+              ) : isTurn && match.hasAttackedThisTurn ? (
+                'Attacked this turn — tap your 3D die to roll!'
+              ) : (
+                'Use unlocked attacks before rolling on your turn.'
+              )}
             </div>
 
             {/* Hero XP-Tiered Moveset */}
@@ -639,7 +668,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
                     )
                   }
                   aria-label={`Select attack ${move.name} (${move.xpCost} XP)`}
-                  className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-all ${
+                  className={`shrink-0 flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-all ${
                     selected
                       ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50 cursor-pointer'
                       : clickable
@@ -704,7 +733,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
                     )
                   }
                   aria-label={`Select bonus attack ${atk.name} (0 XP)`}
-                  className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-all ${
+                  className={`shrink-0 flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-all ${
                     selected
                       ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50 cursor-pointer'
                       : canAttackNow
@@ -736,13 +765,17 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
       </div>
 
       {/* Collapsible Auto-Defenses Accordion (Collapsed by default!) */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#0B101A]/90 overflow-hidden">
+      <div
+        className={`flex min-h-0 flex-col rounded-lg border border-white/[0.08] bg-[#0B101A]/90 overflow-hidden ${
+          defensesOpen ? 'shrink' : 'shrink-0'
+        }`}
+      >
         <button
           type="button"
           data-testid={`toggle-defenses-p${player.slot + 1}`}
           aria-expanded={defensesOpen}
           onClick={() => setDefensesOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+          className="shrink-0 flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
         >
           <span className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
             <Shield className="h-3.5 w-3.5" />
@@ -761,7 +794,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         </button>
 
         {defensesOpen && (
-          <div className="space-y-1.5 border-t border-white/[0.06] p-2">
+          <div className="flex-1 min-h-0 max-h-[120px] overflow-y-auto space-y-1.5 border-t border-white/[0.06] p-2">
             <div className="px-1 text-[10px] text-slate-400">
               Best defense triggers automatically when attacked.
             </div>
@@ -776,7 +809,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
                 return (
                   <div
                     key={`${defId}-${idx}`}
-                    className="flex items-center gap-2 rounded-lg border border-sky-400/30 bg-sky-950/20 px-2 py-1.5"
+                    className="shrink-0 flex items-center gap-2 rounded-lg border border-sky-400/30 bg-sky-950/20 px-2 py-1.5"
                   >
                     <PowerSticker id={def.sticker} className="h-6 w-6 shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -804,7 +837,7 @@ export const PlayerDock: React.FC<PlayerDockProps> = ({
         type="button"
         disabled={!canUseSignature}
         onClick={onUseSignature}
-        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-all ${
+        className={`shrink-0 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-all ${
           canUseSignature
             ? 'border-amber-400/70 bg-amber-500/12 text-amber-100 hover:bg-amber-500/20 cursor-pointer'
             : 'border-white/[0.07] bg-slate-900/50 text-slate-500 cursor-not-allowed'

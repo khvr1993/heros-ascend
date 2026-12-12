@@ -93,26 +93,12 @@ class SoundEngine {
     outcome: 'hit' | 'blocked' | 'mitigated' | 'reflected' | 'dodged' | 'collapse' | 'frozen';
     defenseName?: string | null;
   }) {
-    const { attackerName, attackerHeroId, attackName, outcome, defenseName } = params;
-    let line = `${attackerName} attacks with ${attackName}!`;
-    if (outcome === 'blocked' && defenseName) {
-      line += ` Blocked by ${defenseName}!`;
-    } else if (outcome === 'mitigated' && defenseName) {
-      line += ` Cushioned by ${defenseName}!`;
-    } else if (outcome === 'reflected' && defenseName) {
-      line += ` Reflected by ${defenseName}!`;
-    } else if (outcome === 'dodged' && defenseName) {
-      line += ` Dodged by ${defenseName}!`;
-    } else if (outcome === 'frozen') {
-      line += ` Target frozen for one turn!`;
-    } else if (outcome === 'collapse') {
-      line += ` Health collapse!`;
-    }
-    this.speakVoiceover(line, attackerHeroId);
+    const { attackerHeroId, attackName } = params;
+    this.speakVoiceover(`${attackName}!`, attackerHeroId);
   }
 
-  public announceSignature(heroName: string, heroId: HeroId, signatureName: string) {
-    this.speakVoiceover(`${heroName} activates ${signatureName}!`, heroId);
+  public announceSignature(_heroName: string, heroId: HeroId, signatureName: string) {
+    this.speakVoiceover(`${signatureName}!`, heroId);
   }
 
   public announceClash(attackerName: string, attackerHeroId: HeroId, defenderName: string) {
@@ -208,129 +194,41 @@ class SoundEngine {
   }
 
   /**
-   * Hero-specific Dice Roll Soundscape:
-   * - Goku: Formant-filtered Super Saiyan "HAAARGH!" battle shout + ki power-up hum
-   * - Thor: Stormbreaker metallic hammer strike + electric lightning crackle + thunder rumble
-   * - Captain America: Resonant Vibranium shield metallic ping & spin whoosh
-   * - Spider-Man: Crisp double web-shooter "thwip-thwip!" zip
-   * - Batman: Dark cape swoop + spinning metallic Batarang shimmer
+   * Classic crisp tabletop dice shake & tumble clatter (decelerating clicks on a wooden board).
    */
-  public playHeroDiceRoll(heroId?: HeroId) {
+  public playHeroDiceRoll(_heroId?: HeroId) {
     const ctx = this.getContext();
     if (!ctx) return;
 
-    // Subtle tactile dice clatter underneath
-    [0, 0.09, 0.19].forEach((d, idx) => {
-      this.playTone(210 + idx * 45, 140, 0.045, 'triangle', 0.055, d);
-    });
+    const taps = [
+      { delay: 0.0, clickFreq: 2150, bodyFreq: 330, vol: 0.11 },
+      { delay: 0.055, clickFreq: 2550, bodyFreq: 390, vol: 0.12 },
+      { delay: 0.115, clickFreq: 1950, bodyFreq: 300, vol: 0.1 },
+      { delay: 0.185, clickFreq: 2400, bodyFreq: 360, vol: 0.11 },
+      { delay: 0.265, clickFreq: 1850, bodyFreq: 280, vol: 0.09 },
+      { delay: 0.355, clickFreq: 2250, bodyFreq: 340, vol: 0.08 },
+    ];
 
-    if (heroId === 'goku') {
-      // Synthesized formant vocal power shout ("HAAARGH!") + golden Ki surge
-      const now = ctx.currentTime;
-      const dur = 0.48;
-      const glottal = ctx.createOscillator();
-      glottal.type = 'sawtooth';
-      glottal.frequency.setValueAtTime(165, now);
-      glottal.frequency.exponentialRampToValueAtTime(245, now + 0.14);
-      glottal.frequency.exponentialRampToValueAtTime(215, now + dur);
-
-      // Vibrato LFO for fierce shout grit
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      lfo.frequency.setValueAtTime(26, now);
-      lfoGain.gain.setValueAtTime(9, now);
-      lfo.connect(lfoGain);
-      lfoGain.connect(glottal.frequency);
-
-      // Dual vocal tract formants ("AH" -> "ARGH")
-      const f1 = ctx.createBiquadFilter();
-      f1.type = 'bandpass';
-      f1.frequency.setValueAtTime(740, now);
-      f1.frequency.linearRampToValueAtTime(880, now + dur);
-      f1.Q.setValueAtTime(5.5, now);
-
-      const f2 = ctx.createBiquadFilter();
-      f2.type = 'bandpass';
-      f2.frequency.setValueAtTime(1180, now);
-      f2.frequency.linearRampToValueAtTime(1450, now + dur);
-      f2.Q.setValueAtTime(6.0, now);
-
-      const vGain = ctx.createGain();
-      vGain.gain.setValueAtTime(0.001, now);
-      vGain.gain.linearRampToValueAtTime(0.24, now + 0.04);
-      vGain.gain.setValueAtTime(0.22, now + 0.3);
-      vGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-      glottal.connect(f1);
-      glottal.connect(f2);
-      f1.connect(vGain);
-      f2.connect(vGain);
-      vGain.connect(ctx.destination);
-
-      glottal.start(now);
-      lfo.start(now);
-      glottal.stop(now + dur + 0.03);
-      lfo.stop(now + dur + 0.03);
-
-      // Ki aura energy shimmer
-      this.playNoiseBurst(0.42, 'bandpass', 1800, 3200, 2.2, 0.09, 0.03);
-      this.playTone(520, 980, 0.34, 'sine', 0.06, 0.05);
-      return;
+    for (const tap of taps) {
+      this.playNoiseBurst(0.024, 'bandpass', tap.clickFreq, tap.clickFreq * 0.72, 3.2, tap.vol, tap.delay);
+      this.playTone(tap.bodyFreq, tap.bodyFreq * 0.52, 0.034, 'triangle', tap.vol * 0.72, tap.delay);
     }
-
-    if (heroId === 'thor') {
-      // Stormbreaker Uru hammer strike + crackling lightning + deep thunder boom
-      this.playTone(340, 110, 0.22, 'sawtooth', 0.14, 0);
-      this.playTone(980, 520, 0.16, 'triangle', 0.12, 0.01);
-      // Electric lightning crackles
-      this.playNoiseBurst(0.14, 'highpass', 2600, 5200, 1.5, 0.14, 0.02);
-      this.playNoiseBurst(0.11, 'bandpass', 3400, 1600, 3.0, 0.12, 0.15);
-      // Rolling sub-bass thunder rumble
-      this.playNoiseBurst(0.42, 'lowpass', 240, 65, 1.2, 0.22, 0.05);
-      this.playTone(95, 38, 0.42, 'sine', 0.16, 0.04);
-      return;
-    }
-
-    if (heroId === 'captain') {
-      // Vibranium Shield iconic metallic ricochet ring
-      this.playTone(1140, 1160, 0.36, 'sine', 0.13, 0);
-      this.playTone(2285, 2240, 0.28, 'triangle', 0.08, 0.01);
-      this.playTone(1710, 1680, 0.22, 'sine', 0.06, 0.03);
-      this.playNoiseBurst(0.16, 'bandpass', 1400, 600, 2.0, 0.08, 0.02);
-      return;
-    }
-
-    if (heroId === 'spider') {
-      // Twin web-shooter "Thwip-Thwip!"
-      this.playNoiseBurst(0.08, 'highpass', 1900, 4200, 1.8, 0.13, 0);
-      this.playTone(420, 1380, 0.09, 'sine', 0.1, 0.01);
-      this.playNoiseBurst(0.09, 'highpass', 2200, 4600, 1.8, 0.12, 0.13);
-      this.playTone(480, 1540, 0.1, 'sine', 0.09, 0.14);
-      return;
-    }
-
-    if (heroId === 'batman') {
-      // Dark cape whoosh + spinning metallic Batarang whirr
-      this.playNoiseBurst(0.28, 'bandpass', 580, 210, 1.6, 0.16, 0);
-      this.playTone(880, 620, 0.1, 'triangle', 0.08, 0.06);
-      this.playTone(940, 680, 0.1, 'triangle', 0.08, 0.16);
-      this.playTone(1020, 740, 0.11, 'triangle', 0.07, 0.25);
-      return;
-    }
-
-    // Fallback generic dice clatter
-    [0, 0.07, 0.14, 0.22, 0.31].forEach((delay, idx) => {
-      const pitch = 240 + idx * 55 + (Math.random() * 35 - 15);
-      this.playTone(pitch, pitch * 0.7, 0.055, 'triangle', 0.09, delay);
-    });
   }
 
-  public playDiceBounce() {
-    // Primary heavy tabletop die slam + secondary settle clack
-    this.playNoiseBurst(0.06, 'bandpass', 620, 260, 1.8, 0.15, 0);
-    this.playTone(190, 95, 0.08, 'triangle', 0.14, 0);
-    this.playNoiseBurst(0.04, 'bandpass', 780, 380, 2.0, 0.09, 0.22);
-    this.playTone(255, 165, 0.055, 'triangle', 0.09, 0.22);
+  /**
+   * Classic crisp dice landing clack and double-bounce settle on the game board.
+   */
+  public playDiceBounce(_heroId?: HeroId) {
+    // Primary landing clack
+    this.playNoiseBurst(0.028, 'bandpass', 1850, 1200, 2.8, 0.13, 0);
+    this.playTone(280, 130, 0.065, 'triangle', 0.12, 0);
+
+    // Quick softer settle bounce
+    this.playNoiseBurst(0.02, 'bandpass', 2200, 1500, 3.0, 0.08, 0.075);
+    this.playTone(340, 185, 0.045, 'triangle', 0.075, 0.075);
+
+    // Final tiny rest tick
+    this.playNoiseBurst(0.016, 'bandpass', 2450, 1750, 3.2, 0.045, 0.13);
   }
 
   public playStepHop(stepIndex = 0) {
@@ -347,6 +245,220 @@ class SoundEngine {
   public playAttackHit() {
     this.playTone(180, 42, 0.24, 'sawtooth', 0.14, 0);
     this.playTone(620, 140, 0.16, 'square', 0.07, 0.02);
+  }
+
+  /**
+   * Distinct per-attack superhero sound effect for every hero move and board attack card!
+   */
+  public playAttackSound(attackId: string) {
+    switch (attackId) {
+      // --- THOR ---
+      case 'thor_mjolnir_toss':
+        // Whirling hammer throw + heavy iron Uru clang
+        this.playNoiseBurst(0.18, 'bandpass', 480, 1280, 2.4, 0.18, 0);
+        this.playTone(320, 140, 0.18, 'triangle', 0.18, 0.08);
+        this.playTone(820, 760, 0.28, 'sine', 0.15, 0.16);
+        this.playTone(1640, 1480, 0.2, 'triangle', 0.09, 0.16);
+        return;
+
+      case 'thor_thunder_shock':
+        // High-voltage triple lightning zaps + electric stun crackle
+        [0, 0.09, 0.18].forEach((d, idx) => {
+          this.playTone(1900 - idx * 240, 320, 0.09, 'sawtooth', 0.15, d);
+          this.playNoiseBurst(0.08, 'highpass', 3200, 6400, 1.5, 0.18, d);
+        });
+        this.playTone(140, 58, 0.34, 'sine', 0.18, 0.18);
+        return;
+
+      case 'thor_stormbreaker_cleave':
+      case 'stormbreaker':
+        // Massive axe cleave whoosh + blinding thunderbolt smash + sub-bass boom
+        this.playNoiseBurst(0.16, 'bandpass', 1400, 320, 1.8, 0.2, 0);
+        this.playNoiseBurst(0.22, 'highpass', 2600, 5800, 1.3, 0.22, 0.1);
+        this.playTone(260, 44, 0.42, 'sawtooth', 0.2, 0.1);
+        this.playNoiseBurst(0.45, 'lowpass', 260, 50, 1.1, 0.26, 0.12);
+        return;
+
+      case 'thor_bifrost_overdrive':
+        // Shimmering ascending rainbow Bifrost prism beam + colossal cosmic drop
+        [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => {
+          this.playTone(f, f * 1.18, 0.32, 'sine', 0.11, i * 0.045);
+        });
+        this.playNoiseBurst(0.36, 'bandpass', 1200, 4800, 2.0, 0.16, 0.08);
+        this.playTone(120, 34, 0.48, 'sawtooth', 0.22, 0.24);
+        return;
+
+      // --- CAPTAIN AMERICA ---
+      case 'cap_shield_ricochet':
+        // Triple ascending Vibranium PING-PING-PING ricochet bounces!
+        [0, 0.13, 0.26].forEach((d, i) => {
+          const pitch = 1120 + i * 240;
+          this.playTone(pitch, pitch * 1.02, 0.22, 'sine', 0.17, d);
+          this.playTone(pitch * 2, pitch * 1.96, 0.16, 'triangle', 0.09, d);
+        });
+        return;
+
+      case 'cap_concussion_bash':
+        // Heavy shield slam + ringing stun daze resonance
+        this.playTone(210, 62, 0.22, 'triangle', 0.22, 0);
+        this.playNoiseBurst(0.12, 'lowpass', 600, 120, 1.4, 0.2, 0);
+        this.playTone(960, 680, 0.42, 'sine', 0.14, 0.08);
+        this.playTone(990, 710, 0.38, 'sine', 0.1, 0.1);
+        return;
+
+      case 'cap_vibranium_slam':
+        // Diving shield whistle + resonant Vibranium gong shockwave
+        this.playTone(1400, 380, 0.16, 'sine', 0.14, 0);
+        this.playTone(180, 46, 0.36, 'sawtooth', 0.2, 0.14);
+        this.playTone(740, 720, 0.45, 'sine', 0.18, 0.14);
+        this.playTone(1480, 1430, 0.32, 'triangle', 0.11, 0.15);
+        return;
+
+      case 'cap_assemble_strike':
+        // Heroic Avengers brass triad fanfare + shield impact crash!
+        this.playTone(392, 392, 0.16, 'sawtooth', 0.12, 0);
+        this.playTone(523.25, 523.25, 0.18, 'sawtooth', 0.13, 0.1);
+        this.playTone(659.25, 659.25, 0.26, 'sawtooth', 0.15, 0.2);
+        this.playTone(1318.5, 1300, 0.34, 'sine', 0.14, 0.24);
+        this.playNoiseBurst(0.24, 'bandpass', 1800, 420, 1.5, 0.18, 0.22);
+        return;
+
+      // --- SPIDER-MAN ---
+      case 'spider_web_yank':
+        // Sharp THWIP + rubbery elastic reel-back yank!
+        this.playNoiseBurst(0.09, 'highpass', 2200, 5200, 1.7, 0.22, 0);
+        this.playTone(480, 1650, 0.1, 'sine', 0.15, 0.01);
+        this.playTone(980, 260, 0.22, 'triangle', 0.16, 0.14);
+        this.playTone(260, 620, 0.14, 'sine', 0.12, 0.3);
+        return;
+
+      case 'spider_web_cocoon':
+      case 'web_snare':
+        // Rapid triple web-silk wrap + elastic snare lock
+        [0, 0.09, 0.18].forEach((d, i) => {
+          this.playNoiseBurst(0.08, 'highpass', 2000 + i * 350, 4800, 1.8, 0.18, d);
+          this.playTone(520 + i * 160, 1480 + i * 180, 0.08, 'sine', 0.13, d);
+        });
+        this.playTone(340, 190, 0.18, 'triangle', 0.15, 0.28);
+        return;
+
+      case 'spider_iron_barrage':
+        // Mechanical Iron Spider rapid quad-pincer laser strikes!
+        [0, 0.075, 0.15, 0.225].forEach((d, i) => {
+          this.playTone(1250 + i * 160, 380, 0.07, 'square', 0.11, d);
+          this.playTone(2100 + i * 120, 920, 0.06, 'triangle', 0.1, d + 0.01);
+        });
+        this.playTone(160, 52, 0.22, 'sawtooth', 0.16, 0.3);
+        return;
+
+      case 'spider_symbiote_slam':
+        // Dark alien symbiote growl + heavy viscous slam
+        this.playTone(135, 68, 0.34, 'sawtooth', 0.18, 0);
+        this.playTone(148, 72, 0.34, 'square', 0.1, 0.02);
+        this.playNoiseBurst(0.26, 'bandpass', 420, 1100, 3.2, 0.18, 0.05);
+        this.playTone(95, 32, 0.36, 'sine', 0.24, 0.2);
+        return;
+
+      // --- BATMAN ---
+      case 'bat_twin_batarangs':
+        // Twin razor-sharp spinning metallic Batarang slices!
+        [0, 0.16].forEach((d, i) => {
+          this.playNoiseBurst(0.11, 'highpass', 2800, 5800, 2.2, 0.16, d);
+          this.playTone(1180 + i * 220, 540, 0.13, 'triangle', 0.16, d);
+          this.playTone(2360 + i * 220, 1120, 0.1, 'sine', 0.1, d + 0.02);
+        });
+        return;
+
+      case 'bat_cryo_emp':
+        // Crystalline freeze chime + descending electronic EMP power-down!
+        this.playTone(2200, 2600, 0.16, 'sine', 0.14, 0);
+        this.playTone(1760, 2093, 0.18, 'triangle', 0.12, 0.05);
+        this.playTone(920, 88, 0.38, 'sawtooth', 0.16, 0.14);
+        this.playNoiseBurst(0.24, 'bandpass', 2400, 320, 2.0, 0.16, 0.14);
+        return;
+
+      case 'bat_missile_strike':
+        // Tactical target lock beep + rocket thruster whoosh + explosion boom!
+        this.playTone(1680, 1680, 0.06, 'square', 0.11, 0);
+        this.playTone(2040, 2040, 0.06, 'square', 0.11, 0.08);
+        this.playNoiseBurst(0.22, 'bandpass', 600, 2200, 1.4, 0.18, 0.14);
+        this.playNoiseBurst(0.42, 'lowpass', 340, 48, 1.0, 0.28, 0.28);
+        this.playTone(130, 34, 0.42, 'sawtooth', 0.22, 0.28);
+        return;
+
+      case 'bat_knight_protocol':
+        // Dark dramatic Bat-sonar pulse + triple tactical impact combo
+        this.playTone(880, 860, 0.26, 'sine', 0.14, 0);
+        this.playTone(110, 55, 0.34, 'sawtooth', 0.16, 0.02);
+        [0.14, 0.24, 0.34].forEach((d) => {
+          this.playNoiseBurst(0.09, 'bandpass', 1400, 360, 1.8, 0.18, d);
+          this.playTone(240, 60, 0.14, 'square', 0.12, d);
+        });
+        return;
+
+      // --- GOKU ---
+      case 'goku_ki_volley':
+        // Rapid 5-shot arcade golden Ki blast PEW-PEW-PEW-PEW-PEW!
+        [0, 0.07, 0.14, 0.21, 0.28].forEach((d, i) => {
+          const start = 1320 + (i % 2) * 220;
+          this.playTone(start, 290, 0.08, 'sawtooth', 0.13, d);
+          this.playTone(start * 1.4, 520, 0.06, 'sine', 0.09, d);
+        });
+        return;
+
+      case 'goku_solar_flare':
+        // Blinding high-frequency radiant flash + shimmering harmonic ring!
+        this.playTone(1480, 2960, 0.28, 'sine', 0.17, 0);
+        this.playTone(2220, 3520, 0.34, 'triangle', 0.13, 0.04);
+        this.playNoiseBurst(0.28, 'highpass', 3600, 7200, 1.2, 0.16, 0.02);
+        return;
+
+      case 'goku_kamehameha_wave':
+      case 'kamehameha':
+        // Iconic rising plasma charge whine -> roaring wide Kamehameha energy beam!
+        this.playTone(320, 1180, 0.22, 'sine', 0.16, 0);
+        this.playTone(480, 1480, 0.22, 'triangle', 0.12, 0.02);
+        this.playNoiseBurst(0.46, 'bandpass', 900, 2800, 1.2, 0.24, 0.18);
+        this.playTone(220, 95, 0.46, 'sawtooth', 0.2, 0.18);
+        this.playTone(660, 330, 0.42, 'sine', 0.14, 0.2);
+        return;
+
+      case 'goku_spirit_bomb':
+        // Deep cosmic swelling hum -> colossal celestial detonation boom!
+        this.playTone(196, 392, 0.32, 'sine', 0.15, 0);
+        this.playTone(293.66, 587.33, 0.32, 'triangle', 0.13, 0.04);
+        this.playTone(392, 783.99, 0.3, 'sine', 0.12, 0.08);
+        this.playNoiseBurst(0.5, 'lowpass', 420, 42, 1.0, 0.3, 0.28);
+        this.playTone(110, 28, 0.52, 'sawtooth', 0.24, 0.28);
+        return;
+
+      // --- BONUS BOARD ATTACK CARDS ---
+      case 'repulsor':
+        // Iron Man palm repulsor rising capacitor whine -> sharp laser blast!
+        this.playTone(420, 1980, 0.2, 'sine', 0.15, 0);
+        this.playTone(1860, 260, 0.18, 'sawtooth', 0.18, 0.18);
+        this.playNoiseBurst(0.14, 'highpass', 2400, 5200, 1.5, 0.18, 0.18);
+        return;
+
+      case 'time_freeze':
+        // Mystical clockwork ticks slowing down -> crystalline temporal freeze chime
+        this.playTone(1400, 1400, 0.04, 'square', 0.1, 0);
+        this.playTone(1100, 1100, 0.05, 'square', 0.1, 0.1);
+        this.playTone(820, 820, 0.07, 'square', 0.1, 0.23);
+        this.playTone(1568, 2093, 0.36, 'sine', 0.16, 0.32);
+        this.playTone(2349, 2637, 0.34, 'triangle', 0.11, 0.35);
+        return;
+
+      case 'batarang_emp':
+        // Spinning Batarang whirr + crackling electrical EMP discharge
+        this.playTone(1160, 560, 0.12, 'triangle', 0.15, 0);
+        this.playNoiseBurst(0.12, 'highpass', 2800, 5200, 2.0, 0.16, 0.08);
+        this.playTone(820, 110, 0.3, 'sawtooth', 0.16, 0.12);
+        return;
+
+      default:
+        this.playAttackHit();
+    }
   }
 
   public playShieldBlock() {
