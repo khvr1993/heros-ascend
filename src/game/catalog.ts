@@ -13,7 +13,9 @@ export const BOARD_COLS = 10;
 export const MAX_XP = 100;
 export const MAX_ROLL_XP = 10;
 export const HERO_ATTACK_SLOTS = 4;
-export const ATTACK_COOLDOWN_TURNS = 2;
+export const ATTACK_COOLDOWN_TURNS = 4;
+export const DEFENDER_ATTACK_LOCKOUT_TURNS = 1;
+export const COLLAPSE_DROP_TILES = 20;
 
 export const HEROES: Record<HeroId, HeroDefinition> = {
   thor: {
@@ -552,22 +554,26 @@ export const SPECIAL_TILES: SpecialTile[] = [
   { tile: 19, category: 'self', powerId: 'bifrost_warp' }, // +10 -> Tile 29
 
   // Row 3 (21–30)
+  { tile: 21, category: 'self', powerId: 'vitality_surge' }, // +25 HP
   { tile: 23, category: 'self', powerId: 'senzu_bean' }, // +35 HP
   { tile: 26, category: 'hazard', powerId: 'ultron_surge' },
   { tile: 28, category: 'self', powerId: 'quantum_leap' }, // +15 -> Tile 43
 
   // Row 4 (31–40)
+  { tile: 31, category: 'self', powerId: 'med_bay' }, // +20 HP
   { tile: 34, category: 'self', powerId: 'web_overdrive' }, // +4 + Bonus Roll
   { tile: 37, category: 'hazard', powerId: 'darkseid_boom' },
-  { tile: 40, category: 'self', powerId: 'storm_surge' },
+  { tile: 40, category: 'self', powerId: 'storm_surge' }, // +20 HP
 
   // Row 5 (41–50)
   { tile: 44, category: 'self', powerId: 'vitality_surge' }, // +25 HP
+  { tile: 45, category: 'self', powerId: 'storm_surge' }, // +20 HP
   { tile: 47, category: 'hazard', powerId: 'gravity_well' },
   { tile: 49, category: 'self', powerId: 'hyper_warp' }, // +20 -> Tile 69!
 
   // Row 6 (51–60)
-  { tile: 53, category: 'self', powerId: 'med_bay' },
+  { tile: 53, category: 'self', powerId: 'med_bay' }, // +20 HP
+  { tile: 54, category: 'self', powerId: 'med_bay' }, // +20 HP
   { tile: 56, category: 'hazard', powerId: 'loki_trap' },
   { tile: 59, category: 'self', powerId: 'bifrost_warp' }, // +10 -> Tile 69
 
@@ -575,6 +581,7 @@ export const SPECIAL_TILES: SpecialTile[] = [
   { tile: 63, category: 'self', powerId: 'senzu_bean' }, // +35 HP
   { tile: 66, category: 'self', powerId: 'quantum_leap' }, // +15 -> Tile 81!
   { tile: 68, category: 'hazard', powerId: 'ultron_surge' },
+  { tile: 70, category: 'self', powerId: 'storm_surge' }, // +20 HP
 
   // Row 8 (71–80)
   { tile: 72, category: 'self', powerId: 'instant_transmission' }, // +8 -> Tile 80
@@ -588,6 +595,7 @@ export const SPECIAL_TILES: SpecialTile[] = [
 
   // Row 10 (91–100)
   { tile: 92, category: 'hazard', powerId: 'gravity_well' },
+  { tile: 93, category: 'self', powerId: 'vitality_surge' }, // +25 HP
   { tile: 95, category: 'self', powerId: 'vitality_surge' }, // +25 HP
   { tile: 98, category: 'hazard', powerId: 'darkseid_boom' },
 ];

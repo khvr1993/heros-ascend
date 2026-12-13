@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ATTACK_COOLDOWN_TURNS,
+  COLLAPSE_DROP_TILES,
+  DEFENDER_ATTACK_LOCKOUT_TURNS,
   HERO_ATTACK_SLOTS,
   HERO_LIST,
   MAX_ROLL_XP,
@@ -52,7 +54,7 @@ test('10x10 Boustrophedon serpentine coordinates map correctly', () => {
 });
 
 test('board special tiles ONLY contain Boost/Heal (self) and Hazard — zero attacks, zero defenses', () => {
-  assert.ok(SPECIAL_TILES.length >= 24, 'Board should have rich special tile coverage');
+  assert.ok(SPECIAL_TILES.length >= 30, 'Board should have rich special tile coverage');
   for (const tile of SPECIAL_TILES) {
     assert.ok(
       tile.category === 'self' || tile.category === 'hazard',
@@ -71,6 +73,18 @@ test('board special tiles ONLY contain Boost/Heal (self) and Hazard — zero att
     (t) => t.category === 'self' && (SELF_POWER_UPS[t.powerId]?.healHp ?? 0) >= 25
   );
   assert.ok(healTiles.length >= 4, 'Board should include big Health Restore tiles');
+
+  // Increased heal coverage: many self tiles grant HP
+  const allHealTiles = SPECIAL_TILES.filter(
+    (t) => t.category === 'self' && (SELF_POWER_UPS[t.powerId]?.healHp ?? 0) > 0
+  );
+  assert.ok(allHealTiles.length >= 16, 'Board should include at least 16 HP-granting heal tiles');
+  assert.equal(SPECIAL_TILE_MAP[21]?.powerId, 'vitality_surge');
+  assert.equal(SPECIAL_TILE_MAP[31]?.powerId, 'med_bay');
+  assert.equal(SPECIAL_TILE_MAP[45]?.powerId, 'storm_surge');
+  assert.equal(SPECIAL_TILE_MAP[54]?.powerId, 'med_bay');
+  assert.equal(SPECIAL_TILE_MAP[70]?.powerId, 'storm_surge');
+  assert.equal(SPECIAL_TILE_MAP[93]?.powerId, 'vitality_surge');
 });
 
 test('landing on +20 Hyper Warp tile moves player forward by 20 spaces', () => {
@@ -126,19 +140,137 @@ test('Hero XP attack reduces rival HP, knocks rival down tiles, and applies pass
   assert.equal(next.lastAttackOutcome?.defenderEndTile, 33);
 });
 
-test('Health Collapse drops rival by 50% of progress and revives with Second Wind', () => {
+test('Health Collapse drops rival by 20 tiles and revives with Second Wind', () => {
   let state = createInitialMatch('goku', 'thor', 'pvp');
   state.players[0].xp = 95;
   state.players[1].tile = 60;
   state.players[1].hp = 35;
 
-  // Goku Spirit Bomb: 50 HP damage, -10 knockback (60 -> 50), HP hits 0 -> 50% collapse (50 -> 25)!
+  // Goku Spirit Bomb: 50 HP damage, -10 knockback (60 -> 50), HP hits 0 -> 20-tile collapse (50 -> 30)!
   const next = initiateAttack(state, { source: 'hero', attackId: 'goku_spirit_bomb' });
 
   assert.equal(next.lastAttackOutcome?.outcome, 'collapse');
-  assert.equal(next.players[1].tile, 25);
+  assert.equal(next.players[1].tile, 30);
   assert.equal(next.players[1].hp, 60);
   assert.equal(next.players[1].collapses, 1);
+});
+
+test('Health Collapse drop is capped at 20 tiles and floor-clamped at Tile 1', () => {
+  // High tile: knockback to 75, collapse drops exactly 20 -> 55 (never 50%)
+  let state = createInitialMatch('goku', 'thor', 'pvp');
+  state.players[0].xp = 95;
+  state.players[1].tile = 85;
+  state.players[1].hp = 35;
+  let next = initiateAttack(state, { source: 'hero', attackId: 'goku_spirit_bomb' });
+  assert.equal(next.lastAttackOutcome?.outcome, 'collapse');
+  assert.equal(next.players[1].tile, 55);
+  assert.equal(next.players[1].tile, 75 - COLLAPSE_DROP_TILES);
+  assert.equal(next.players[1].collapses, 1);
+
+  // Low tile: knockback to 5, collapse would go below 1 -> clamped at Tile 1
+  state = createInitialMatch('goku', 'thor', 'pvp');
+  state.players[0].xp = 95;
+  state.players[1].tile = 15;
+  state.players[1].hp = 35;
+  next = initiateAttack(state, { source: 'hero', attackId: 'goku_spirit_bomb' });
+  assert.equal(next.lastAttackOutcome?.outcome, 'collapse');
+  assert.equal(next.players[1].tile, 1);
+  assert.equal(next.players[1].hp, 60);
+  assert.equal(next.players[1].collapses, 1);
+});
+
+test('attack preview collapseTile equals knockbackTile minus COLLAPSE_DROP_TILES clamped at 1', () => {
+  const state = createInitialMatch('goku', 'thor', 'pvp');
+  state.players[0].xp = 95;
+  state.players[1].tile = 60;
+  state.players[1].hp = 35;
+
+  const preview = previewAttackOutcome(state, { source: 'hero', attackId: 'goku_spirit_bomb' });
+  assert.ok(preview);
+  assert.equal(preview.willCollapse, true);
+  const knockbackTile = Math.max(1, preview.defenderStartTile - preview.projectedKnockback);
+  assert.equal(preview.collapseTile, Math.max(1, knockbackTile - COLLAPSE_DROP_TILES));
+  assert.equal(preview.collapseTile, 30);
+
+  const lowState = createInitialMatch('goku', 'thor', 'pvp');
+  lowState.players[0].xp = 95;
+  lowState.players[1].tile = 15;
+  lowState.players[1].hp = 35;
+  const lowPreview = previewAttackOutcome(lowState, {
+    source: 'hero',
+    attackId: 'goku_spirit_bomb',
+  });
+  assert.ok(lowPreview);
+  assert.equal(lowPreview.willCollapse, true);
+  assert.equal(lowPreview.collapseTile, 1);
+});
+
+test('Hero Attack lifesteal heals attacker by damage dealt capped at maxHp', () => {
+  let state = createInitialMatch('thor', 'captain', 'pvp');
+  state.players[0].xp = 70;
+  state.players[0].hp = 60;
+  state.players[1].tile = 40;
+  state.players[1].hp = 115;
+
+  // Thor Stormbreaker Cleave vs Captain America: 32 damage dealt -> Thor heals 32
+  const next = initiateAttack(state, { source: 'hero', attackId: 'thor_stormbreaker_cleave' });
+  assert.equal(next.players[1].hp, 83);
+  assert.equal(next.players[0].hp, 92);
+  assert.ok(next.lastAttackOutcome?.detail.includes('Drained +32 HP'));
+  assert.ok(next.logs[0].message.includes('+32 HP drained'));
+
+  // Cap: attacker near full HP only heals up to maxHp
+  state = createInitialMatch('thor', 'captain', 'pvp');
+  state.players[0].xp = 70;
+  state.players[0].hp = 100;
+  state.players[1].tile = 40;
+  state.players[1].hp = 115;
+  const capped = initiateAttack(state, { source: 'hero', attackId: 'thor_stormbreaker_cleave' });
+  assert.equal(capped.players[0].hp, capped.players[0].maxHp);
+  assert.ok(capped.players[0].hp <= capped.players[0].maxHp);
+  assert.ok(capped.lastAttackOutcome?.detail.includes('Drained +10 HP'));
+});
+
+test('Hero Attack lifesteal grants 0 at full HP (no overheal, no drain mention)', () => {
+  const state = createInitialMatch('thor', 'captain', 'pvp');
+  state.players[0].xp = 70;
+  state.players[1].tile = 40;
+  state.players[1].hp = 115;
+
+  const next = initiateAttack(state, { source: 'hero', attackId: 'thor_stormbreaker_cleave' });
+  assert.equal(next.players[0].hp, next.players[0].maxHp);
+  assert.ok(next.players[0].hp <= next.players[0].maxHp);
+  assert.equal(next.lastAttackOutcome?.detail.includes('Drained'), false);
+});
+
+test('Hero Clash lifesteal heals the moving attacker by clash damage', () => {
+  const state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 47;
+  state.players[0].hp = 50;
+  state.players[1].tile = 50;
+  state.players[1].hp = 100;
+
+  const { nextState, clashTriggered, clashDamage } = resolveDiceMove(state, 3);
+  assert.equal(clashTriggered, true);
+  assert.equal(clashDamage, 10);
+  assert.equal(nextState.players[1].hp, 90);
+  assert.equal(nextState.players[0].hp, 60);
+  assert.ok(nextState.lastEventBanner?.detail.includes('Drained +10 HP'));
+  assert.ok(nextState.logs.some((l) => l.message.includes('+10 HP drained')));
+});
+
+test('Batman signature strike lifesteal heals Batman by reduced damage dealt', () => {
+  const state = createInitialMatch('batman', 'goku', 'pvp');
+  state.players[0].hp = 50;
+  state.players[1].tile = 50;
+  state.players[1].hp = 105;
+
+  const { nextState } = activateHeroSignature(state);
+  assert.equal(nextState.players[1].hp, 85);
+  assert.equal(nextState.players[1].tile, 46);
+  assert.equal(nextState.players[0].hp, 70);
+  assert.ok(nextState.lastEventBanner?.detail.includes('Drained +20 HP'));
+  assert.ok(nextState.logs.some((l) => l.message.includes('Drained +20 HP')));
 });
 
 test('attack preview warns when knocking rival onto a +20 Hyper Warp boost tile', () => {
@@ -184,17 +316,38 @@ test('turn rule: rolling a 6 (bonus roll) blocks attacking in the same turn', ()
   assert.equal(chooseAiAttackSelection(nextState), null);
 });
 
-test('2-turn attack cooldown blocks back-to-back attacks and decrements cleanly across turns', () => {
+test('4-turn attack cooldown blocks back-to-back attacks and decrements cleanly across turns', () => {
   let state = createInitialMatch('batman', 'goku', 'pvp');
   state.players[0].xp = 100;
   state.players[1].tile = 30;
 
-  // Attack 1 succeeds -> cooldown = 2 and turn passes to P2
+  // Attack 1 succeeds -> cooldown = 4 and turn passes to P2
   state = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
-  assert.equal(state.players[0].attackCooldown, 2);
+  assert.equal(state.players[0].attackCooldown, 4);
+  assert.equal(state.players[0].attackCooldown, ATTACK_COOLDOWN_TURNS);
   assert.equal(state.activePlayerIndex, 1);
 
-  // Return to P1 turn (cooldown ticks 2 -> 1)
+  // Return to P1 turn (cooldown ticks 4 -> 3)
+  state = endTurn(state, 0);
+  assert.equal(state.players[0].attackCooldown, 3);
+  assert.equal(
+    initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' }),
+    state,
+    'Attack must still be blocked when cooldown is 3'
+  );
+
+  // Another full cycle (cooldown ticks 3 -> 2)
+  state = endTurn(state, 1);
+  state = endTurn(state, 0);
+  assert.equal(state.players[0].attackCooldown, 2);
+  assert.equal(
+    initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' }),
+    state,
+    'Attack must still be blocked when cooldown is 2'
+  );
+
+  // Another full cycle (cooldown ticks 2 -> 1)
+  state = endTurn(state, 1);
   state = endTurn(state, 0);
   assert.equal(state.players[0].attackCooldown, 1);
   assert.equal(
@@ -210,8 +363,45 @@ test('2-turn attack cooldown blocks back-to-back attacks and decrements cleanly 
 
   const allowedAgain = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
   assert.notEqual(allowedAgain, state);
-  assert.equal(allowedAgain.players[0].attackCooldown, 2);
+  assert.equal(allowedAgain.players[0].attackCooldown, 4);
   assert.equal(allowedAgain.activePlayerIndex, 1);
+});
+
+test('defender cannot attack for one turn after being attacked, then can attack again', () => {
+  let state = createInitialMatch('batman', 'thor', 'ai');
+  state.players[0].xp = 50;
+  state.players[1].xp = 50;
+  state.players[1].tile = 30;
+
+  // P1 attacks P2 with a non-stun attack -> P2 is locked out for their next turn
+  state = initiateAttack(state, { source: 'hero', attackId: 'bat_twin_batarangs' });
+  assert.equal(state.activePlayerIndex, 1);
+  assert.equal(state.players[1].attackCooldown, 1);
+  assert.equal(state.players[1].attackCooldown, DEFENDER_ATTACK_LOCKOUT_TURNS);
+  assert.equal(state.players[1].skipTurns, 0, 'Lockout must not stun/skip the defender turn');
+  assert.equal(canPlayerAttackNow(state, 1), false);
+  assert.equal(chooseAiAttackSelection(state), null, 'Locked-out AI must not choose an attack');
+  assert.equal(
+    initiateAttack(state, { source: 'hero', attackId: 'thor_mjolnir_toss' }),
+    state,
+    'Defender attack must be blocked during the lockout turn'
+  );
+
+  // P2 can still roll dice during the lockout (Tile 26 -> 27, neutral)
+  const { nextState: rolledState, rawRoll } = resolveDiceMove(state, 1);
+  assert.equal(rawRoll, 1);
+  assert.equal(rolledState.players[1].tile, 27);
+  assert.equal(rolledState.activePlayerIndex, 0);
+
+  // Cycle back to P2: lockout ticks 1 -> 0 and P2 can attack again
+  state = endTurn(rolledState, 1);
+  assert.equal(state.players[1].attackCooldown, 0);
+  assert.equal(canPlayerAttackNow(state, 1), true);
+
+  const allowedAgain = initiateAttack(state, { source: 'hero', attackId: 'thor_mjolnir_toss' });
+  assert.notEqual(allowedAgain, state);
+  assert.equal(allowedAgain.players[1].attackCooldown, ATTACK_COOLDOWN_TURNS);
+  assert.equal(allowedAgain.activePlayerIndex, 0);
 });
 
 test('stunned player is blocked from attacking (both human and AI) and skips next roll', () => {
@@ -404,5 +594,6 @@ test('hero clash knocks the rival back 10 tiles and deals 10 HP', () => {
   assert.equal(nextState.players[0].tile, 50);
   assert.equal(nextState.players[1].tile, 50 - CLASH_KNOCKBACK_TILES);
   assert.equal(nextState.players[1].hp, 90);
+  assert.equal(nextState.players[0].hp, nextState.players[0].maxHp);
   assert.equal(CLASH_KNOCKBACK_TILES, 10);
 });

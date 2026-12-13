@@ -340,7 +340,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ open, onClose }) => {
                 </h3>
                 <p className="text-xs leading-relaxed">
                   Special board tiles only grant <strong className="text-emerald-200">Health &amp; Position Boosts</strong> (like
-                  +20 Hyper Warps, +15 Quantum Leaps, +10 Bifrost Warps, and +35 HP Senzu Beans) or trigger{' '}
+                  +20 Hyper Warps, +15 Quantum Leaps, +10 Bifrost Warps, +35 HP Senzu Beans, +25 HP Vitality Wells, and +20 HP Med-Bays &amp; Storm Surges) or trigger{' '}
                   <strong className="text-fuchsia-200">Hazards</strong> that drain HP and drop you back tiles.
                 </p>
               </div>
@@ -353,17 +353,18 @@ export const CodexModal: React.FC<CodexModalProps> = ({ open, onClose }) => {
                   <strong className="text-white">{MAX_ROLL_XP} XP max per roll</strong>). On any turn you can{' '}
                   <strong className="text-white">either Roll Dice OR launch 1 Hero Attack (not both)</strong> — attacking
                   deals direct HP damage, knocks your rival down positions, ends your turn, and triggers a{' '}
-                  <strong className="text-amber-300">{ATTACK_COOLDOWN_TURNS}-turn cooldown</strong>.
+                  <strong className="text-amber-300">{ATTACK_COOLDOWN_TURNS}-turn cooldown</strong>. Attacks also{' '}
+                  <strong className="text-emerald-300">drain the damage dealt back to you as HP</strong> (lifesteal, capped at max HP).
                 </p>
               </div>
               <div className="rounded-xl bg-slate-900 border border-red-500/30 p-3.5">
                 <h3 className="text-xs font-black uppercase tracking-wider text-red-300 mb-1">
-                  💀 Health Collapse (50% Drop)
+                  💀 Health Collapse (20-Tile Drop)
                 </h3>
                 <p className="text-xs leading-relaxed">
                   If a hero&apos;s HP drops to 0 from a rival attack or hazard, they suffer a{' '}
-                  <strong className="text-white">Health Collapse</strong> — falling back 50% of their board progress
-                  (e.g., Tile 60 → Tile 30) and reviving with Second Wind HP &amp; bonus XP.
+                  <strong className="text-white">Health Collapse</strong> — dropping back 20 tiles
+                  (e.g., Tile 60 → Tile 40, never below Tile 1) and reviving with Second Wind HP &amp; bonus XP.
                 </p>
               </div>
             </div>

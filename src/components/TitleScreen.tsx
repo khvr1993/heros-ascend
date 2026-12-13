@@ -109,7 +109,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Race across 100 tactical tiles with iconic Marvel, DC, and anime heroes. Hit{' '}
             <strong className="text-emerald-300 font-semibold">+20 warps &amp; health wells</strong>,
             dodge hazards, and charge Power XP to unleash Hero Attacks that drain rival HP and knock
-            them down the board—or trigger a 50% Health Collapse.
+            them down the board—or trigger a 20-tile Health Collapse.
           </p>
 
           {/* Saved Match Resume Card (IndexedDB) */}

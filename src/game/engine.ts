@@ -3,6 +3,8 @@ import {
   ATTACK_POWERS,
   BOARD_COLS,
   BOARD_SIZE,
+  COLLAPSE_DROP_TILES,
+  DEFENDER_ATTACK_LOCKOUT_TURNS,
   HAZARD_POWERS,
   HEROES,
   MAX_ROLL_XP,
@@ -277,7 +279,19 @@ function applyDamageReduction(target: PlayerState, rawDamage: number): number {
 }
 
 /**
- * Compute HP damage and handle Health Collapse (50% progress loss + revive!).
+ * Lifesteal: heal the attacker by the damage they dealt, capped at maxHp.
+ * Returns the actual amount healed (0 if already at full HP).
+ */
+export function applyLifesteal(attacker: PlayerState, damageDealt: number): number {
+  if (damageDealt <= 0) return 0;
+  const healed = Math.min(damageDealt, attacker.maxHp - attacker.hp);
+  if (healed <= 0) return 0;
+  attacker.hp += healed;
+  return healed;
+}
+
+/**
+ * Compute HP damage and handle Health Collapse (20-tile drop + revive!).
  */
 function applyDamageAndCheckCollapse(
   target: PlayerState,
@@ -290,9 +304,9 @@ function applyDamageAndCheckCollapse(
     return { collapsed: false, collapseTile: target.tile, logs };
   }
 
-  // Health Collapse! Lose 50% of current board position, revive with Second Wind
+  // Health Collapse! Drop 20 tiles (never below Tile 1), revive with Second Wind
   const prevTile = target.tile;
-  const collapseTile = Math.max(1, Math.floor(prevTile / 2));
+  const collapseTile = Math.max(1, prevTile - COLLAPSE_DROP_TILES);
   target.tile = collapseTile;
   target.collapses += 1;
 
@@ -537,15 +551,17 @@ export function resolveDiceMove(
     active.damageDealt += clashDmg;
     const res = applyDamageAndCheckCollapse(opponent, clashDmg, state.turnNumber, logs);
     logs = res.logs;
+    const clashHealed = applyLifesteal(active, clashDmg);
+    const clashDrainText = clashHealed > 0 ? ` +${clashHealed} HP drained` : '';
     logs = appendLog(
       logs,
       state.turnNumber,
       activeIdx,
       'attack',
-      `💥 HERO CLASH! ${active.name} bumped ${opponent.name} (${prevOppTile} → ${opponent.tile}) for ${clashDmg} HP!`
+      `💥 HERO CLASH! ${active.name} bumped ${opponent.name} (${prevOppTile} → ${opponent.tile}) for ${clashDmg} HP${clashDrainText}!`
     );
     bannerTitle = `HERO CLASH!`;
-    bannerDetail = `${active.name} collided with ${opponent.name}: -${clashDmg} HP & knocked back to Tile ${opponent.tile}!`;
+    bannerDetail = `${active.name} collided with ${opponent.name}: -${clashDmg} HP & knocked back to Tile ${opponent.tile}!${clashHealed > 0 ? ` Drained +${clashHealed} HP!` : ''}`;
     bannerTone = 'attack';
   }
 
@@ -750,7 +766,7 @@ export function previewAttackOutcome(
   const knockbackTile = Math.max(1, defender.tile - projectedKnockback);
   const defenderEndHp = Math.max(0, defender.hp - projectedDamage);
   const willCollapse = defenderEndHp <= 0;
-  const collapseTile = willCollapse ? Math.max(1, Math.floor(knockbackTile / 2)) : null;
+  const collapseTile = willCollapse ? Math.max(1, knockbackTile - COLLAPSE_DROP_TILES) : null;
   const defenderEndTile = collapseTile ?? knockbackTile;
 
   const landingSpecial = getSpecialTileDetails(defenderEndTile);
@@ -792,7 +808,7 @@ export function previewAttackOutcome(
 
 /**
  * Launch a Hero Attack directly — reduces rival HP, knocks rival down positions,
- * triggers Health Collapse at 0 HP, and sets a 2-turn cooldown!
+ * triggers Health Collapse at 0 HP, and sets a 4-turn cooldown!
  */
 export function initiateAttack(
   state: MatchState,
@@ -812,7 +828,7 @@ export function initiateAttack(
   // Frozen/stunned players cannot launch attacks before skipping their turn
   if (attacker.skipTurns > 0) return state;
 
-  // Enforce 2-turn cooldown between attacks
+  // Enforce 4-turn cooldown between attacks
   if (attacker.attackCooldown > 0) return state;
 
   const attack = ATTACK_POWERS[selection.attackId];
@@ -844,8 +860,24 @@ export function initiateAttack(
     defender.skipTurns += 1;
   }
 
+  // Defender lockout: block the defender's attack on their immediately
+  // following turn (dice rolls remain allowed). initiateAttack ends with
+  // endTurn(attackedState, defenderIdx), which ticks the incoming
+  // defender's attackCooldown down by 1 at hand-off — so preload
+  // DEFENDER_ATTACK_LOCKOUT_TURNS + 1 here; the hand-off tick consumes the
+  // +1, leaving attackCooldown === DEFENDER_ATTACK_LOCKOUT_TURNS while the
+  // defender is active. Math.max keeps any longer pre-existing cooldown.
+  defender.attackCooldown = Math.max(
+    defender.attackCooldown,
+    DEFENDER_ATTACK_LOCKOUT_TURNS + 1
+  );
+
   const collapseRes = applyDamageAndCheckCollapse(defender, finalDamage, state.turnNumber, logs);
   logs = collapseRes.logs;
+
+  const healed = applyLifesteal(attacker, finalDamage);
+  const drainDetail = healed > 0 ? ` Drained +${healed} HP!` : '';
+  const drainLog = healed > 0 ? ` +${healed} HP drained` : '';
 
   const defenderEndTile = defender.tile;
   const tileMovedText =
@@ -855,18 +887,18 @@ export function initiateAttack(
 
   let outcomeType: LastAttackOutcome['outcome'] = 'hit';
   let headline = attack.name;
-  let detail = `-${finalDamage} HP & knocked back ${tileMovedText}!`;
+  let detail = `-${finalDamage} HP & knocked back ${tileMovedText}!${drainDetail}`;
   let bannerTone: NonNullable<MatchState['lastEventBanner']>['tone'] = 'attack';
 
   if (collapseRes.collapsed) {
     outcomeType = 'collapse';
     headline = `${attack.name} — COLLAPSE!`;
-    detail = `${defender.name} fell to 0 HP & crashed ${tileMovedText}!`;
+    detail = `${defender.name} fell to 0 HP & crashed ${tileMovedText}!${drainDetail}`;
     bannerTone = 'collapse';
   } else if (attack.skipTurn) {
     outcomeType = 'frozen';
     headline = `${attack.name} — STUNNED!`;
-    detail = `-${finalDamage} HP, ${tileMovedText}, & skips next turn!`;
+    detail = `-${finalDamage} HP, ${tileMovedText}, & skips next turn!${drainDetail}`;
   }
 
   logs = appendLog(
@@ -874,7 +906,7 @@ export function initiateAttack(
     state.turnNumber,
     attackerIdx,
     'attack',
-    `${attack.icon} ${attacker.name} unleashed ${attack.name} on ${defender.name}: -${finalDamage} HP (${tileMovedText})${attack.skipTurn ? ' + Stunned' : ''}!`
+    `${attack.icon} ${attacker.name} unleashed ${attack.name} on ${defender.name}: -${finalDamage} HP (${tileMovedText})${attack.skipTurn ? ' + Stunned' : ''}${drainLog}!`
   );
 
   const outcome: LastAttackOutcome = {
@@ -967,7 +999,8 @@ export function activateHeroSignature(state: MatchState): {
       active.attacksLanded += 1;
       const res = applyDamageAndCheckCollapse(opponent, dmg, state.turnNumber, logs);
       logs = res.logs;
-      detail = `Struck ${opponent.name} for -${dmg} HP & knocked back ${fromOpp} → ${opponent.tile}!`;
+      const healed = applyLifesteal(active, dmg);
+      detail = `Struck ${opponent.name} for -${dmg} HP & knocked back ${fromOpp} → ${opponent.tile}!${healed > 0 ? ` Drained +${healed} HP!` : ''}`;
       break;
     }
     case 'goku': {
