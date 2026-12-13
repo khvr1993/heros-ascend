@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ATTACK_COOLDOWN_TURNS,
+  HERO_LIST,
+  MAX_ROLL_XP,
   SELF_POWER_UPS,
   SPECIAL_TILES,
   SPECIAL_TILE_MAP,
@@ -9,12 +11,14 @@ import {
 } from './catalog';
 import {
   activateHeroSignature,
+  calculateRollXp,
   canPlayerAttackNow,
   chooseAiAttackSelection,
   chooseAiDiceMode,
   createInitialMatch,
   endTurn,
   getTileCoordinates,
+  getVitalityStatus,
   initiateAttack,
   previewAttackOutcome,
   resolveDiceMove,
@@ -247,4 +251,51 @@ test('reaching Tile 100 via roll or Hero Signature triggers victory', () => {
   assert.equal(nextState.players[0].tile, WIN_TILE);
   assert.equal(nextState.phase, 'victory');
   assert.equal(nextState.winnerIndex, 0);
+});
+
+test('every dice roll grants at most 10 Power XP across all heroes and rolls 1-6', () => {
+  for (const hero of HERO_LIST) {
+    for (let roll = 1; roll <= 6; roll++) {
+      const xp = calculateRollXp(roll, hero.id);
+      assert.ok(
+        xp >= 1 && xp <= MAX_ROLL_XP,
+        `Expected ${hero.id} roll ${roll} XP (${xp}) to be between 1 and ${MAX_ROLL_XP}`
+      );
+    }
+
+    // Verify full resolveDiceMove on a neutral tile (Tile 1 -> roll 6 lands on Tile 7 which is boost,
+    // so start at Tile 10 and roll 6 -> lands on Tile 16 hazard; start at Tile 14 and roll 6 -> Tile 20 neutral!)
+    const state = createInitialMatch(hero.id, 'thor', 'pvp');
+    state.players[0].tile = 14;
+    const startXp = state.players[0].xp;
+    const { nextState } = resolveDiceMove(state, 6);
+    const gained = nextState.players[0].xp - startXp;
+    assert.ok(
+      gained >= 1 && gained <= 10,
+      `Expected ${hero.id} neutral-tile roll-6 XP gain (${gained}) to be <= 10`
+    );
+  }
+
+  // Thor rolling 6 gives 8 XP (not enough to immediately unlock 25 XP attack)
+  assert.equal(calculateRollXp(6, 'thor'), 8);
+  // Spider-Man / Batman rolling 6 hits the exact 10 XP cap
+  assert.equal(calculateRollXp(6, 'spider'), 10);
+  assert.equal(calculateRollXp(6, 'batman'), 10);
+});
+
+test('vitality status maps HP ratios to Healthy (green), Warning (yellow), and Critical (red)', () => {
+  const healthy = getVitalityStatus(80, 100);
+  assert.equal(healthy.level, 'healthy');
+  assert.equal(healthy.label, 'Healthy');
+  assert.equal(healthy.strokeHex, '#22c55e');
+
+  const warning = getVitalityStatus(45, 100);
+  assert.equal(warning.level, 'warning');
+  assert.equal(warning.label, 'Warning');
+  assert.equal(warning.strokeHex, '#eab308');
+
+  const critical = getVitalityStatus(20, 100);
+  assert.equal(critical.level, 'critical');
+  assert.equal(critical.label, 'Critical');
+  assert.equal(critical.strokeHex, '#ef4444');
 });

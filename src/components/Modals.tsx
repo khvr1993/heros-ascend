@@ -190,7 +190,8 @@ export const CodexModal: React.FC<CodexModalProps> = ({ open, onClose }) => {
                   ⚡ Hero Attacks (Attack OR Roll) &amp; 2-Turn Cooldown
                 </h3>
                 <p className="text-xs leading-relaxed">
-                  Every dice roll charges your <strong className="text-violet-300">Power XP</strong>. On any turn you can{' '}
+                  Every dice roll charges your <strong className="text-violet-300">Power XP</strong> (up to{' '}
+                  <strong className="text-white">10 XP max per roll</strong>). On any turn you can{' '}
                   <strong className="text-white">either Roll Dice OR launch 1 Hero Attack (not both)</strong> — attacking
                   deals direct HP damage, knocks your rival down positions, ends your turn, and triggers a{' '}
                   <strong className="text-amber-300">{ATTACK_COOLDOWN_TURNS}-turn cooldown</strong>.

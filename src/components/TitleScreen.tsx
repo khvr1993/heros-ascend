@@ -298,6 +298,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button
               type="button"
               onClick={onStartMatch}
+              data-start="true"
               data-testid="start-match-btn"
               className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-7 py-3.5 text-sm font-extrabold tracking-wide text-slate-950 shadow-[0_6px_24px_rgba(245,158,11,0.3)] transition-all hover:bg-amber-300 active:scale-[0.98] cursor-pointer"
             >

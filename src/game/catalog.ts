@@ -11,6 +11,7 @@ export const WIN_TILE = 100;
 export const BOARD_SIZE = 100;
 export const BOARD_COLS = 10;
 export const MAX_XP = 100;
+export const MAX_ROLL_XP = 10;
 export const ATTACK_COOLDOWN_TURNS = 2;
 
 export const HEROES: Record<HeroId, HeroDefinition> = {
@@ -70,7 +71,7 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     badgeText: 'AGILITY',
     maxHp: 100,
     passiveName: 'Spider Agility',
-    passiveDesc: 'Gains +3 bonus Power XP every roll & takes 5 less hazard damage.',
+    passiveDesc: 'Gains +2 bonus Power XP every roll (max 10/roll) & takes 5 less hazard damage.',
     signatureName: 'Web Zip Ambush',
     signatureDesc: 'Swing +6 spaces ahead and charge +25 Power XP.',
     heroAttacks: [
@@ -92,7 +93,7 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     badgeText: 'TACTICAL',
     maxHp: 105,
     passiveName: 'Tactical Prep',
-    passiveDesc: 'Starts with +25 Power XP & gains +3 bonus Power XP every roll.',
+    passiveDesc: 'Starts with +25 Power XP & gains +2 bonus Power XP every roll (max 10/roll).',
     signatureName: 'Batwing Strike',
     signatureDesc: 'Air-strike rival for 20 HP damage and knock them back 4 spaces.',
     heroAttacks: [

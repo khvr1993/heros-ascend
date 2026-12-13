@@ -5,6 +5,7 @@ import {
   BOARD_SIZE,
   HAZARD_POWERS,
   HEROES,
+  MAX_ROLL_XP,
   MAX_XP,
   SELF_POWER_UPS,
   SPECIAL_TILE_MAP,
@@ -196,6 +197,67 @@ function addXp(player: PlayerState, amount: number): number {
 }
 
 /**
+ * Compute Power XP granted by a single dice roll.
+ * Capped strictly at MAX_ROLL_XP (10) so unlocking Hero Attacks requires multiple rolls.
+ */
+export function calculateRollXp(rawRoll: number, heroId: HeroId): number {
+  const safeRoll = clamp(Math.round(rawRoll), 1, 6);
+  const baseXp = safeRoll + 2; // 1->3, 2->4, 3->5, 4->6, 5->7, 6->8
+  const passiveBonus = heroId === 'spider' || heroId === 'batman' ? 2 : 0; // up to 10
+  return clamp(baseXp + passiveBonus, 1, MAX_ROLL_XP);
+}
+
+export type VitalityLevel = 'healthy' | 'warning' | 'critical';
+
+export interface VitalityStatus {
+  level: VitalityLevel;
+  label: string;
+  shortLabel: string;
+  pct: number;
+  strokeHex: string;
+  textCls: string;
+  barCls: string;
+}
+
+/**
+ * Pure helper mapping HP ratio to Healthy (green), Warning (yellow), or Critical (red).
+ */
+export function getVitalityStatus(hp: number, maxHp: number): VitalityStatus {
+  const pct = maxHp > 0 ? clamp(Math.round((hp / maxHp) * 100), 0, 100) : 0;
+  if (pct > 55) {
+    return {
+      level: 'healthy',
+      label: 'Healthy',
+      shortLabel: 'Healthy',
+      pct,
+      strokeHex: '#22c55e',
+      textCls: 'text-emerald-300',
+      barCls: 'bg-emerald-400',
+    };
+  }
+  if (pct > 28) {
+    return {
+      level: 'warning',
+      label: 'Warning',
+      shortLabel: 'Warn',
+      pct,
+      strokeHex: '#eab308',
+      textCls: 'text-amber-300',
+      barCls: 'bg-amber-400',
+    };
+  }
+  return {
+    level: 'critical',
+    label: 'Critical',
+    shortLabel: 'Crit',
+    pct,
+    strokeHex: '#ef4444',
+    textCls: 'text-rose-400',
+    barCls: 'bg-rose-500',
+  };
+}
+
+/**
  * Apply Captain America's 20% damage reduction passive.
  */
 function applyDamageReduction(target: PlayerState, rawDamage: number): number {
@@ -384,9 +446,8 @@ export function resolveDiceMove(
     );
   }
 
-  // Charge Power XP from every dice roll!
-  const passiveXp = active.heroId === 'spider' || active.heroId === 'batman' ? 3 : 0;
-  const rollXp = rawRoll * 3 + 4 + passiveXp;
+  // Charge Power XP from every dice roll (strictly capped at MAX_ROLL_XP = 10)
+  const rollXp = calculateRollXp(rawRoll, active.heroId);
   const gainedXp = addXp(active, rollXp);
 
   // Build step-by-step path

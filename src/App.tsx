@@ -58,7 +58,13 @@ interface BeforeInstallPromptEvent extends Event {
 const MATCH_STATE_WINDOW_KEY = '__HERO_ASCENT_STATE__';
 
 export function App() {
-  const [screen, setScreen] = useState<'title' | 'game'>('title');
+  const [screen, setScreen] = useState<'title' | 'game'>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') return 'game';
+    }
+    return 'title';
+  });
   const [p1Hero, setP1Hero] = useState<HeroId>('thor');
   const [p2Hero, setP2Hero] = useState<HeroId>('goku');
   const [gameMode, setGameMode] = useState<GameMode>('pvp');
@@ -186,6 +192,18 @@ export function App() {
   useEffect(() => {
     return () => clearTimers();
   }, [clearTimers]);
+
+  // Mirror game state machine on document.body.dataset.state
+  useEffect(() => {
+    document.body.dataset.state =
+      screen === 'title'
+        ? 'title'
+        : match.phase === 'victory'
+        ? 'gameover'
+        : pauseMenuOpen
+        ? 'paused'
+        : 'playing';
+  }, [screen, match.phase, pauseMenuOpen]);
 
   // Expose live state for automated browser checks
   useEffect(() => {
@@ -936,11 +954,11 @@ export function App() {
       : 'border-white/10 bg-[#121926] text-slate-100';
 
   return (
-    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-4 sm:py-2.5 xl:px-5 xl:py-3 touch-manipulation safe-top safe-bottom">
-      {/* Slim Editorial Top Bar matching khvr1993.github.io/heros-ladder */}
-      <div className="mx-auto mb-1.5 xl:mb-2 flex w-full max-w-[1400px] shrink-0 items-center justify-between gap-2 xl:gap-4">
+    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-3 sm:py-2 touch-manipulation safe-top safe-bottom">
+      {/* Slim Top Bar */}
+      <div className="mx-auto mb-1.5 flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-2 md:gap-3">
         <div className="flex shrink-0 items-baseline gap-2 xl:gap-3">
-          <span className="font-display text-lg sm:text-2xl font-extrabold tracking-wider text-white whitespace-nowrap">
+          <span className="font-display text-lg sm:text-xl font-extrabold tracking-wider text-white whitespace-nowrap">
             HERO ASCENT
           </span>
           <span className="text-[11px] sm:text-xs text-slate-400 whitespace-nowrap">
@@ -963,7 +981,7 @@ export function App() {
         {banner && (
           <div
             data-testid="event-banner"
-            className={`hidden md:flex min-w-0 max-w-xl flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${bannerStyle}`}
+            className={`hidden md:flex min-w-0 max-w-2xl flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-xs ${bannerStyle}`}
           >
             <span className="shrink-0 font-semibold">{banner.title}</span>
             <span aria-hidden="true" className="opacity-50">
@@ -979,7 +997,7 @@ export function App() {
             <button
               type="button"
               onClick={handleApplySwUpdate}
-              className="flex h-8 sm:h-9 items-center gap-1 rounded-lg bg-emerald-400 px-2.5 text-xs font-extrabold text-slate-950 cursor-pointer"
+              className="flex h-8 items-center gap-1 rounded-lg bg-emerald-400 px-2.5 text-xs font-extrabold text-slate-950 cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Update
@@ -993,13 +1011,13 @@ export function App() {
               aria-label="Flip Player 2 panel 180 degrees for face-to-face tablet play"
               aria-pressed={flipP2Tabletop}
               title="Tabletop 180° Flip for Player 2"
-              className={`hidden xl:flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`hidden md:flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 flipP2Tabletop
                   ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
                   : 'border-white/12 bg-[#121926] text-slate-300 hover:border-amber-400/50 hover:text-white'
               }`}
             >
-              <FlipVertical2 className="h-4 w-4" />
+              <FlipVertical2 className="h-3.5 w-3.5" />
               <span>Flip P2</span>
             </button>
           )}
@@ -1010,7 +1028,7 @@ export function App() {
             data-testid="mute-btn"
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
-            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -1019,9 +1037,9 @@ export function App() {
             type="button"
             onClick={() => setCodexOpen(true)}
             title="Power Codex & Rules (H)"
-            className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-[#121926] px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-[#121926] px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
-            <BookOpen className="h-4 w-4 text-amber-400" />
+            <BookOpen className="h-3.5 w-3.5 text-amber-400" />
             <span className="hidden sm:inline">Codex</span>
           </button>
 
@@ -1031,7 +1049,7 @@ export function App() {
             data-testid="menu-btn"
             aria-label="Open pause menu"
             title="Pause Menu (Esc)"
-            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#121926] text-slate-300 transition-colors hover:border-amber-400/50 hover:text-white cursor-pointer"
           >
             <Pause className="h-4 w-4" />
           </button>
@@ -1051,53 +1069,81 @@ export function App() {
         </div>
       )}
 
-      {/* Main Responsive Arena Grid */}
-      <div className="mx-auto flex-1 min-h-0 w-full max-w-[1400px] flex flex-col xl:grid xl:grid-cols-[276px_minmax(0,1fr)_276px] gap-1.5 sm:gap-2.5 xl:gap-4 overflow-hidden">
-        {/* Mobile/Tablet Top P2 Dock */}
-        <div className="xl:hidden shrink-0">
+      {/* Main Responsive Arena Grid: Slim Left Player Rail (md+) + Expanded Full-Height Board */}
+      <div className="mx-auto flex-1 min-h-0 w-full max-w-[1600px] flex flex-col md:grid md:grid-cols-[236px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)] gap-1.5 sm:gap-2 md:gap-3 overflow-hidden">
+        {/* Mobile Portrait Top P2 Dock (< md) */}
+        <div className="md:hidden shrink-0">
           <PlayerDock
+            variant="mobile"
             player={match.players[1]}
             match={match}
             isActive={match.activePlayerIndex === 1}
             isAnimating={isAnimating}
             isRollingDie={isRollingDie && rollingPlayerIndex === 1}
             dieValue={playerDieValues[1]}
-            selectedAttack={match.activePlayerIndex === 1 ? selectedAttack : null}
             onSelectDiceMode={handleSelectDiceMode}
             onRollDice={handleRollDice}
-            onSelectAttack={setSelectedAttack}
-            onLaunchAttack={handleLaunchAttack}
             onActivateSignature={handleActivateSignature}
             onInspectHero={setInspectedPlayerIndex}
-            onOpenMobileDrawer={setMobileDrawerPlayer}
+            onOpenAttackDrawer={setMobileDrawerPlayer}
           />
         </div>
 
-        {/* Desktop Left P1 Dock */}
-        <div className="hidden xl:flex flex-col min-h-0">
+        {/* Left-Side Combined Player Column (md+) — Keeps Full Right Area & Height Free for Board */}
+        <div
+          data-testid="left-player-sidebar"
+          className="hidden md:flex flex-col gap-2 min-h-0 overflow-hidden"
+        >
           <PlayerDock
+            variant="sidebar"
             player={match.players[0]}
             match={match}
             isActive={match.activePlayerIndex === 0}
             isAnimating={isAnimating}
             isRollingDie={isRollingDie && rollingPlayerIndex === 0}
             dieValue={playerDieValues[0]}
-            selectedAttack={match.activePlayerIndex === 0 ? selectedAttack : null}
             onSelectDiceMode={handleSelectDiceMode}
             onRollDice={handleRollDice}
-            onSelectAttack={setSelectedAttack}
-            onLaunchAttack={handleLaunchAttack}
             onActivateSignature={handleActivateSignature}
             onInspectHero={setInspectedPlayerIndex}
+            onOpenAttackDrawer={setMobileDrawerPlayer}
           />
+
+          <PlayerDock
+            variant="sidebar"
+            player={match.players[1]}
+            match={match}
+            isActive={match.activePlayerIndex === 1}
+            isAnimating={isAnimating}
+            isRollingDie={isRollingDie && rollingPlayerIndex === 1}
+            dieValue={playerDieValues[1]}
+            flipTabletop={gameMode === 'pvp' && flipP2Tabletop}
+            onSelectDiceMode={handleSelectDiceMode}
+            onRollDice={handleRollDice}
+            onActivateSignature={handleActivateSignature}
+            onInspectHero={setInspectedPlayerIndex}
+            onOpenAttackDrawer={setMobileDrawerPlayer}
+          />
+
+          {/* Compact Board Tile Legend inside Left Rail Footer */}
+          <div className="shrink-0 flex items-center justify-between gap-2 px-2 py-1 rounded-lg border border-white/[0.06] bg-[#0B1019]/80 text-[10px] font-medium text-slate-400">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="h-2 w-2 rounded-[2px] bg-emerald-400" />
+              Boost / Heal
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="h-2 w-2 rounded-[2px] bg-fuchsia-400" />
+              Hazard Trap
+            </span>
+          </div>
         </div>
 
-        {/* Center Board Column */}
+        {/* Expanded Board Area (Maximized Height & Width) */}
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center relative">
-          {/* Desktop Attack Preview Floating Strip */}
+          {/* Floating Attack Preview Strip (does not shrink board height) */}
           {attackPreview && (
             <div
-              className="hidden xl:flex items-center gap-3 px-3.5 py-1.5 mb-1.5 rounded-lg bg-rose-950/85 border border-rose-400/50 text-xs shadow-xl"
+              className="hidden md:flex absolute top-2 left-1/2 -translate-x-1/2 z-35 items-center gap-3 px-3.5 py-1.5 rounded-lg bg-rose-950/92 border border-rose-400/60 text-xs shadow-2xl whitespace-nowrap pointer-events-none"
               data-testid="attack-preview-banner"
             >
               <span className="font-bold text-white">
@@ -1140,43 +1186,21 @@ export function App() {
           />
         </div>
 
-        {/* Desktop Right P2 Dock */}
-        <div className="hidden xl:flex flex-col min-h-0">
+        {/* Mobile Portrait Bottom P1 Dock (< md) */}
+        <div className="md:hidden shrink-0">
           <PlayerDock
-            player={match.players[1]}
-            match={match}
-            isActive={match.activePlayerIndex === 1}
-            isAnimating={isAnimating}
-            isRollingDie={isRollingDie && rollingPlayerIndex === 1}
-            dieValue={playerDieValues[1]}
-            selectedAttack={match.activePlayerIndex === 1 ? selectedAttack : null}
-            flipTabletop={gameMode === 'pvp' && flipP2Tabletop}
-            onSelectDiceMode={handleSelectDiceMode}
-            onRollDice={handleRollDice}
-            onSelectAttack={setSelectedAttack}
-            onLaunchAttack={handleLaunchAttack}
-            onActivateSignature={handleActivateSignature}
-            onInspectHero={setInspectedPlayerIndex}
-          />
-        </div>
-
-        {/* Mobile/Tablet Bottom P1 Dock */}
-        <div className="xl:hidden shrink-0">
-          <PlayerDock
+            variant="mobile"
             player={match.players[0]}
             match={match}
             isActive={match.activePlayerIndex === 0}
             isAnimating={isAnimating}
             isRollingDie={isRollingDie && rollingPlayerIndex === 0}
             dieValue={playerDieValues[0]}
-            selectedAttack={match.activePlayerIndex === 0 ? selectedAttack : null}
             onSelectDiceMode={handleSelectDiceMode}
             onRollDice={handleRollDice}
-            onSelectAttack={setSelectedAttack}
-            onLaunchAttack={handleLaunchAttack}
             onActivateSignature={handleActivateSignature}
             onInspectHero={setInspectedPlayerIndex}
-            onOpenMobileDrawer={setMobileDrawerPlayer}
+            onOpenAttackDrawer={setMobileDrawerPlayer}
           />
         </div>
       </div>

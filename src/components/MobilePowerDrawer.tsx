@@ -52,12 +52,12 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 xl:hidden flex items-end justify-center bg-black/75 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-stretch md:justify-start bg-black/75 md:bg-black/50 animate-fade-in"
       onClick={onClose}
       data-testid="mobile-attacks-drawer"
     >
       <div
-        className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-t-2xl border-t-2 border-x border-white/15 bg-[#0C111C] shadow-[0_-16px_60px_rgba(0,0,0,0.85)] overflow-hidden"
+        className="w-full max-w-lg md:max-w-[350px] max-h-[82vh] md:max-h-full md:h-full flex flex-col rounded-t-2xl md:rounded-t-none md:rounded-r-2xl border-t-2 border-x md:border-t-0 md:border-l-0 md:border-r-2 border-white/15 bg-[#0C111C] shadow-[0_-16px_60px_rgba(0,0,0,0.85)] md:shadow-[18px_0_54px_rgba(0,0,0,0.85)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}

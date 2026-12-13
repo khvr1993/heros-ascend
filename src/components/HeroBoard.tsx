@@ -112,19 +112,7 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
         shaking ? 'animate-shake' : ''
       }`}
     >
-      {/* Compact Editorial Legend (desktop xl+) */}
-      <div className="hidden xl:flex items-center justify-center gap-5 mb-1.5 text-[11px] font-medium text-slate-400">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-400" />
-          Boost / Heal (+20 Warp, +HP)
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[3px] bg-fuchsia-400" />
-          Hazard (-HP / Drop)
-        </span>
-      </div>
-
-      {/* Exact Container-Query Square Board Frame matching khvr1993.github.io/heros-ladder */}
+      {/* Container-Query Square Board Frame maximizing full available height */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center [container-type:size]">
         <div
           className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] rounded-xl border border-slate-700/80 bg-[#0C111C] p-1 sm:p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.65),0_4px_0_#05070B]"
