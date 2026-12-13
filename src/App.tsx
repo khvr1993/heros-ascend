@@ -275,7 +275,7 @@ export function App() {
         {/* Left-Side Combined Player Column (md+) */}
         <div
           data-testid="left-player-sidebar"
-          className="hidden md:flex flex-col gap-2 min-h-0 overflow-hidden"
+          className="hidden md:flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden"
         >
           <PlayerDock
             variant="sidebar"

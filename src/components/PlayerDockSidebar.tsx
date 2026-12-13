@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Info, Sparkles, Swords } from 'lucide-react';
-import { ATTACK_COOLDOWN_TURNS, HEROES } from '../game/catalog';
+import { HEROES } from '../game/catalog';
 import { getHeroAvatar } from '../game/heroAssets';
 import { CircularGauge } from './CircularGauge';
 import { Dice3D } from './Dice3D';
@@ -32,6 +32,17 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
   const hero = HEROES[player.heroId];
   const avatarSrc = getHeroAvatar(player.heroId);
   const isP1 = player.index === 0;
+  const asideRef = useRef<HTMLElement>(null);
+
+  // On short screens the rail scrolls. Keep the active card fully in view.
+  useEffect(() => {
+    if (!isActive) return;
+    const card = asideRef.current;
+    const rail = card?.parentElement;
+    if (!card || !rail) return;
+    if (rail.scrollHeight <= rail.clientHeight) return;
+    card.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }, [isActive]);
   const theme = isP1 ? 'amber' : 'sky';
 
   const desktopContainerCls = isActive
@@ -42,10 +53,11 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
 
   return (
     <aside
+      ref={asideRef}
       data-testid={`player-dock-${player.index}`}
       data-active-turn={isActive ? 'true' : 'false'}
       aria-label={`P${player.index + 1} · ${hero.name} status and actions`}
-      className={`flex flex-1 min-h-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 transition-all duration-300 ${desktopContainerCls} ${
+      className={`flex flex-1 shrink-0 min-h-fit flex-col justify-between gap-1 overflow-hidden rounded-xl p-1.5 transition-all duration-300 ${desktopContainerCls} ${
         flipTabletop ? 'md:rotate-180' : ''
       }`}
     >
@@ -80,7 +92,7 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
           className="group flex w-full items-center gap-2 rounded-lg p-0.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
         >
           <div
-            className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14]"
+            className="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14]"
             style={{ borderColor: isP1 ? '#fbbf24' : '#38bdf8' }}
           >
             <img
@@ -106,17 +118,35 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
               <span className="truncate">
                 {player.isAI ? 'Rival AI' : `Player ${player.index + 1}`}
               </span>
-              <span className="flex shrink-0 items-center gap-0.5 font-semibold text-slate-400 group-hover:text-amber-300">
-                <Info className="h-2.5 w-2.5" />
-                Info
-              </span>
+              {isFrozen || isCooldownActive ? (
+                <span className="flex shrink-0 items-center gap-1 font-mono-num text-[9px] font-bold">
+                  {isFrozen && (
+                    <span className="rounded border border-cyan-400/40 bg-cyan-950/70 px-1 text-cyan-200">
+                      ❄️ Stun
+                    </span>
+                  )}
+                  {isCooldownActive && (
+                    <span
+                      data-testid={`cooldown-badge-${player.index}`}
+                      className="rounded border border-amber-400/40 bg-amber-950/60 px-1 text-amber-200"
+                    >
+                      ⏳ CD {player.attackCooldown}T
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="flex shrink-0 items-center gap-0.5 font-semibold text-slate-400 group-hover:text-amber-300">
+                  <Info className="h-2.5 w-2.5" />
+                  Info
+                </span>
+              )}
             </div>
           </div>
         </button>
       </div>
 
       {/* Middle-Top: Compact Circular HP & XP Gauges (Green / Yellow / Red) */}
-      <div className="shrink-0 flex items-center justify-around rounded-lg border border-white/[0.07] bg-[#090E18]/85 px-2 py-1.5">
+      <div className="shrink-0 flex items-center justify-around rounded-lg border border-white/[0.07] bg-[#090E18]/85 px-2 py-0.5">
         <CircularGauge
           value={player.hp}
           max={player.maxHp}
@@ -146,33 +176,14 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
         />
       </div>
 
-      {/* Status Cues (only when Stunned or Attack Cooldown active) */}
-      {(isFrozen || isCooldownActive) && (
-        <div className="shrink-0 flex flex-wrap gap-1">
-          {isFrozen && (
-            <span className="rounded border border-cyan-400/40 bg-cyan-950/70 px-1.5 py-0.5 text-[9.5px] font-bold text-cyan-200">
-              ❄️ Stunned
-            </span>
-          )}
-          {isCooldownActive && (
-            <span
-              data-testid={`cooldown-badge-${player.index}`}
-              className="rounded border border-amber-400/40 bg-amber-950/60 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-amber-200"
-            >
-              ⏳ CD {player.attackCooldown}/{ATTACK_COOLDOWN_TURNS}T
-            </span>
-          )}
-        </div>
-      )}
-
       {/* Prominent Combat Actions: LARGE Attack Button + LARGE Sig Button */}
-      <div className="flex-1 min-h-[68px] max-h-[92px] grid grid-cols-2 gap-2">
+      <div className="flex-1 min-h-[52px] grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={() => onOpenAttackDrawer(player.index)}
           data-testid={`toggle-attacks-accordion-${player.index}`}
           aria-label={`Attack with ${hero.name} (${attackStatusSub})`}
-          className={`h-full min-h-[68px] rounded-xl border-2 px-2 py-1.5 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+          className={`h-full min-h-[52px] rounded-xl border-2 px-2 py-1 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
             attackHighlight
               ? 'border-rose-400 bg-rose-500/25 text-white shadow-[0_0_20px_rgba(244,63,94,0.3)] hover:bg-rose-500/35 active:scale-[0.98]'
               : 'border-white/14 bg-[#121A2A] text-slate-200 hover:border-rose-400/55 hover:bg-[#172136]'
@@ -198,7 +209,7 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
           data-testid={`desktop-signature-btn-${player.index}`}
           aria-label={`Activate ${hero.name} signature ${hero.signatureName}`}
           title={`${hero.signatureName}: ${hero.signatureDesc}`}
-          className={`h-full min-h-[68px] rounded-xl border-2 px-2 py-1.5 flex flex-col items-center justify-center gap-1 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+          className={`h-full min-h-[52px] rounded-xl border-2 px-2 py-1 flex flex-col items-center justify-center gap-0.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
             sigReady
               ? 'border-amber-400 bg-amber-400/20 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.24)] hover:bg-amber-400/30 cursor-pointer active:scale-[0.98]'
               : 'border-white/[0.08] bg-[#0D1320] text-slate-500 cursor-not-allowed'
@@ -233,7 +244,7 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
               type="button"
               disabled={!canAct || isFrozen}
               onClick={() => onSelectDiceMode(opt.id)}
-              className={`rounded-md border py-1 font-mono-num text-[10px] font-bold transition-colors ${
+              className={`rounded-md border py-0 font-mono-num text-[9.5px] font-bold leading-tight transition-colors ${
                 diceMode === opt.id
                   ? 'border-amber-400 bg-amber-400/15 text-amber-200'
                   : 'border-white/10 bg-[#121926] text-slate-400 hover:text-slate-200'
@@ -246,7 +257,7 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
       )}
 
       {/* Bottom: Clear 3D Dice Showcase + Compact Turn CTA / Status (no oversized Waiting pill) */}
-      <div className="shrink-0 border-t border-white/[0.08] pt-1.5 flex items-center justify-between gap-2">
+      <div className="shrink-0 border-t border-white/[0.08] pt-1 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 shrink-0">
           <Dice3D
             value={dieValue}
@@ -266,7 +277,7 @@ export const PlayerDockSidebar: React.FC<PlayerDockSharedProps> = ({
             type="button"
             onClick={onRollDice}
             data-testid={`roll-cta-${player.index}`}
-            className={`flex-1 min-h-[54px] rounded-xl px-3 text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer active:scale-[0.98] ${
+            className={`flex-1 min-h-[46px] rounded-xl px-3 text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer active:scale-[0.98] ${
               isP1
                 ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 shadow-[0_4px_14px_rgba(245,158,11,0.3)]'
                 : 'bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-[0_4px_14px_rgba(56,189,248,0.3)]'

@@ -135,7 +135,7 @@ export const Dice3D: React.FC<Dice3DProps> = ({
   }
 
   const isAmber = theme !== 'sky';
-  const padSizeClass = size === 'xs' ? 'h-[52px] w-[52px]' : 'h-[62px] w-[62px]';
+  const padSizeClass = size === 'xs' ? 'h-[52px] w-[52px]' : 'h-[52px] w-[52px]';
   const activePadStyle = isAmber
     ? 'animate-turn-die-amber border-amber-300 bg-gradient-to-b from-amber-300/28 via-[#261E14] to-[#101420] hover:border-amber-200 active:scale-95 cursor-pointer'
     : 'animate-turn-die-sky border-sky-300 bg-gradient-to-b from-sky-300/28 via-[#122233] to-[#101420] hover:border-sky-200 active:scale-95 cursor-pointer';

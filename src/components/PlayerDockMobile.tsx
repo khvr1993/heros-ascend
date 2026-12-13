@@ -69,7 +69,7 @@ export const PlayerDockMobile: React.FC<PlayerDockSharedProps> = ({
       data-testid={`mobile-dock-p${player.index + 1}`}
       data-active-turn={isActive ? 'true' : 'false'}
       aria-label={`P${player.index + 1} · ${hero.name} compact mobile controls`}
-      className={`flex flex-col gap-1.5 rounded-xl px-2.5 py-2 transition-all duration-300 ${mobileContainerCls}`}
+      className={`flex flex-col gap-1.5 overflow-hidden rounded-xl px-2 py-2 transition-all duration-300 ${mobileContainerCls}`}
     >
       {/* Top Strip: Hero Identity + Compact Circular HP & XP Gauges */}
       <div className="flex items-center justify-between gap-2">
@@ -145,7 +145,7 @@ export const PlayerDockMobile: React.FC<PlayerDockSharedProps> = ({
       </div>
 
       {/* Bottom Action Row: Crisp 3D Dice + Prominent ATTACK & SIG Buttons */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <div data-testid={`mobile-dice-p${player.index + 1}`} className="shrink-0">
           <Dice3D
             value={dieValue}
@@ -165,7 +165,7 @@ export const PlayerDockMobile: React.FC<PlayerDockSharedProps> = ({
           onClick={() => onOpenAttackDrawer(player.index)}
           data-testid={`mobile-attacks-btn-${player.index}`}
           aria-label={`Open ${hero.name} Attack menu (${attackStatusSub})`}
-          className={`flex-1 min-h-[50px] px-2.5 rounded-xl border-2 flex items-center justify-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
+          className={`flex-1 min-w-0 min-h-[50px] px-2 rounded-xl border-2 flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
             attackHighlight
               ? 'border-rose-400 bg-rose-500/28 text-white shadow-[0_0_16px_rgba(244,63,94,0.3)] active:scale-[0.98]'
               : 'border-white/15 bg-[#121A29] text-slate-200 hover:border-rose-400/50'
@@ -185,7 +185,7 @@ export const PlayerDockMobile: React.FC<PlayerDockSharedProps> = ({
           data-testid={`mobile-signature-btn-${player.index}`}
           aria-label={`Use ${hero.name} signature ${hero.signatureName}`}
           title={`${hero.signatureName}: ${hero.signatureDesc}`}
-          className={`flex-1 min-h-[50px] px-2.5 rounded-xl border-2 flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+          className={`flex-1 min-w-0 min-h-[50px] px-2 rounded-xl border-2 flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
             sigReady
               ? 'border-amber-400 bg-amber-400/20 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.22)] cursor-pointer active:scale-[0.98]'
               : 'border-white/10 bg-[#0D131F] text-slate-500 cursor-not-allowed'
@@ -205,7 +205,7 @@ export const PlayerDockMobile: React.FC<PlayerDockSharedProps> = ({
             type="button"
             disabled={!canAct || isFrozen}
             onClick={() => onSelectDiceMode(nextDiceMode())}
-            className={`min-h-[50px] px-2.5 rounded-xl border font-mono-num text-[11px] font-bold transition-colors shrink-0 ${
+            className={`min-h-[50px] px-1.5 rounded-xl border font-mono-num text-[10px] font-bold transition-colors shrink-0 ${
               canAct && !isFrozen
                 ? 'border-amber-400/45 bg-[#121926] text-amber-200 cursor-pointer'
                 : 'border-white/10 bg-[#0D131F] text-slate-500 cursor-not-allowed'
