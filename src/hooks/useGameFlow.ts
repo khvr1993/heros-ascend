@@ -92,6 +92,14 @@ export function useGameFlow() {
   const isModalPausedRef = useRef(isModalPaused);
   isModalPausedRef.current = isModalPaused;
 
+  // The attack drawer is a modal, but it holds the Launch button. Launching
+  // from it must work, so only the other modals block an attack.
+  const isAttackBlocked =
+    screen === 'game' &&
+    (pauseMenuOpen || codexOpen || inspectedPlayerIndex !== null);
+  const isAttackBlockedRef = useRef(isAttackBlocked);
+  isAttackBlockedRef.current = isAttackBlocked;
+
   const schedule = useCallback((fn: () => void, ms: number) => {
     return schedulerRef.current.schedule(fn, ms);
   }, []);
@@ -625,7 +633,7 @@ export function useGameFlow() {
 
   const handleLaunchAttack = useCallback(
     (selection: AttackSelection) => {
-      if (isAnimating || match.phase !== 'idle' || isModalPausedRef.current) return;
+      if (isAnimating || match.phase !== 'idle' || isAttackBlockedRef.current) return;
 
       const attackerIdx = match.activePlayerIndex;
       const defenderIdx: 0 | 1 = attackerIdx === 0 ? 1 : 0;
