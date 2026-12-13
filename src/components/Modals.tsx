@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   ATTACK_COOLDOWN_TURNS,
@@ -137,6 +137,7 @@ interface PauseModalProps {
   onToggleFlipP2: () => void;
   onRestart: () => void;
   onBackToTitle: () => void;
+  onEndGame: () => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -149,9 +150,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onToggleFlipP2,
   onRestart,
   onBackToTitle,
+  onEndGame,
 }) => {
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const resumeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (open) setConfirmEnd(false);
+  }, [open]);
 
   useDialogFocusTrap({
     open,
@@ -233,6 +240,41 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             Hero Select (Progress Saved)
           </button>
+
+          {confirmEnd ? (
+            <div className="space-y-2 rounded-lg border border-rose-400/40 bg-rose-950/40 p-3">
+              <p className="text-center text-xs font-semibold text-rose-200">
+                End this match? Saved progress will be deleted.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmEnd(false)}
+                  data-testid="pause-end-game-cancel-btn"
+                  className="flex-1 min-h-[44px] rounded-lg border border-white/12 bg-[#161F30] hover:border-white/25 text-slate-200 font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={onEndGame}
+                  data-testid="pause-end-game-confirm-btn"
+                  className="flex-1 min-h-[44px] rounded-lg border border-rose-400/40 bg-rose-950/40 hover:bg-rose-900/50 text-rose-200 font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  End Game
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmEnd(true)}
+              data-testid="pause-end-game-btn"
+              className="w-full min-h-[44px] rounded-lg border border-rose-400/40 bg-rose-950/40 hover:bg-rose-900/50 text-rose-200 font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              End Game
+            </button>
+          )}
         </div>
       </div>
     </div>

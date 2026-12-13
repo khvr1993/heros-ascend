@@ -878,6 +878,23 @@ export function useGameFlow() {
     setScreen('title');
   }, [clearTimers]);
 
+  const handleEndGame = useCallback(() => {
+    clearTimers();
+    soundEngine.stopVoiceover();
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSnapshotRef.current = null;
+    setPauseMenuOpen(false);
+    setInspectedPlayerIndex(null);
+    setMobileDrawerPlayer(null);
+    void clearMatchProgress();
+    setSavedMatch(null);
+    window.dispatchEvent(new CustomEvent('hero-ascent:match-ended'));
+    setScreen('title');
+  }, [clearTimers]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1009,6 +1026,7 @@ export function useGameFlow() {
     handleLaunchAttack,
     handleActivateSignature,
     handleBackToTitle,
+    handleEndGame,
     skipDiceThrow,
     dismissAttackClash,
   };

@@ -78,6 +78,7 @@ export function App() {
     handleLaunchAttack,
     handleActivateSignature,
     handleBackToTitle,
+    handleEndGame,
     skipDiceThrow,
     dismissAttackClash,
   } = useGameFlow();
@@ -459,6 +460,7 @@ export function App() {
           startNewMatch(p1Hero, p2Hero, gameMode, diceModesEnabled);
         }}
         onBackToTitle={handleBackToTitle}
+        onEndGame={handleEndGame}
       />
     </div>
   );
