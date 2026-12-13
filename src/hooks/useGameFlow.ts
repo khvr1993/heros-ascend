@@ -551,6 +551,15 @@ export function useGameFlow() {
               soundEngine.announceClash(actor.name, actor.heroId, opp.name);
               triggerShake();
               triggerHit(oppIdx);
+              if (nextState.players[oppIdx].tile !== opp.tile) {
+                triggerMovementTrail(
+                  opp.tile,
+                  nextState.players[oppIdx].tile,
+                  opp.name,
+                  '#f59e0b',
+                  'drop'
+                );
+              }
               const clashId = clashIdRef.current++;
               setAttackClash({
                 id: clashId,

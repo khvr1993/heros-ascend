@@ -26,6 +26,9 @@ import {
   PlayerState,
 } from './types';
 
+/** Landing on the rival's tile knocks them back this many tiles. */
+export const CLASH_KNOCKBACK_TILES = 10;
+
 let logCounter = 1;
 let eventCounter = 1;
 let outcomeCounter = 1;
@@ -507,13 +510,13 @@ export function resolveDiceMove(
     };
   }
 
-  // Hero Clash: landing directly on opponent's tile knocks them back 2 & deals 10 HP!
+  // Hero Clash: landing directly on opponent's tile knocks them back 10 & deals 10 HP!
   let clashTriggered = false;
   if (active.tile === opponent.tile && active.tile > 1) {
     clashTriggered = true;
     const clashDmg = applyDamageReduction(opponent, 10);
     const prevOppTile = opponent.tile;
-    opponent.tile = Math.max(1, opponent.tile - 2);
+    opponent.tile = Math.max(1, opponent.tile - CLASH_KNOCKBACK_TILES);
     active.damageDealt += clashDmg;
     const res = applyDamageAndCheckCollapse(opponent, clashDmg, state.turnNumber, logs);
     logs = res.logs;

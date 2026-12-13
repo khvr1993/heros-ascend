@@ -13,6 +13,7 @@ import {
   getHeroAttacks,
 } from './catalog';
 import {
+  CLASH_KNOCKBACK_TILES,
   activateHeroSignature,
   calculateRollXp,
   canPlayerActivateSignature,
@@ -372,4 +373,19 @@ test('migrateMatchSnapshot upgrades legacy v1/v2 snapshots to current schema ver
 
   assert.equal(migrateMatchSnapshot({ schemaVersion: 999, match: legacyV2.match }), null);
   assert.equal(migrateMatchSnapshot({ schemaVersion: 2, match: { players: [] } }), null);
+});
+
+test('hero clash knocks the rival back 10 tiles and deals 10 HP', () => {
+  const state = createInitialMatch('thor', 'goku', 'pvp');
+  state.players[0].tile = 47;
+  state.players[1].tile = 50;
+  state.players[1].hp = 100;
+
+  const { nextState, clashTriggered } = resolveDiceMove(state, 3);
+
+  assert.equal(clashTriggered, true);
+  assert.equal(nextState.players[0].tile, 50);
+  assert.equal(nextState.players[1].tile, 50 - CLASH_KNOCKBACK_TILES);
+  assert.equal(nextState.players[1].hp, 90);
+  assert.equal(CLASH_KNOCKBACK_TILES, 10);
 });
