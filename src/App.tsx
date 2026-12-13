@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   BookOpen,
   FlipVertical2,
@@ -17,6 +18,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { HEROES } from './game/catalog';
 import { useAiTurn } from './hooks/useAiTurn';
 import { useGameFlow } from './hooks/useGameFlow';
+import { useMediaQuery } from './hooks/useMediaQuery';
 
 export function App() {
   const {
@@ -80,6 +82,9 @@ export function App() {
     dismissAttackClash,
   } = useGameFlow();
 
+  const appRootRef = useRef<HTMLDivElement>(null);
+  const isDesktop = useMediaQuery('(min-width: 768px)');
+
   useAiTurn({
     screen,
     isAnimating,
@@ -137,7 +142,12 @@ export function App() {
       : 'border-white/10 bg-[#121926] text-slate-100';
 
   return (
-    <div className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-3 sm:py-2 touch-manipulation safe-top safe-bottom">
+    <div
+      ref={appRootRef}
+      id="app-root"
+      tabIndex={-1}
+      className="tabletop-surface flex h-[100dvh] w-full flex-col overflow-hidden px-2 py-1.5 sm:px-3 sm:py-2 touch-manipulation safe-top safe-bottom focus:outline-none"
+    >
       {/* Slim Top Bar */}
       <div className="mx-auto mb-1.5 flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-2 md:gap-3">
         <div className="flex shrink-0 items-baseline gap-2 xl:gap-3">
@@ -254,8 +264,9 @@ export function App() {
 
       {/* Main Responsive Arena Grid: Slim Left Player Rail (md+) + Expanded Full-Height Board */}
       <div className="mx-auto flex-1 min-h-0 w-full max-w-[1600px] flex flex-col md:grid md:grid-cols-[242px_minmax(0,1fr)] lg:grid-cols-[254px_minmax(0,1fr)] xl:grid-cols-[266px_minmax(0,1fr)] gap-1.5 sm:gap-2 md:gap-3 overflow-hidden">
-        {/* Mobile Portrait Top P2 Dock (< md) */}
-        <div className="md:hidden shrink-0">
+      {/* Mobile Portrait Top P2 Dock (< md) */}
+      {!isDesktop && (
+        <div className="shrink-0">
           <PlayerDock
             variant="mobile"
             player={match.players[1]}
@@ -271,11 +282,13 @@ export function App() {
             onOpenAttackDrawer={setMobileDrawerPlayer}
           />
         </div>
+      )}
 
-        {/* Left-Side Combined Player Column (md+) */}
+      {/* Left-Side Combined Player Column (md+) */}
+      {isDesktop && (
         <div
           data-testid="left-player-sidebar"
-          className="hidden md:flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden"
+          className="flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden"
         >
           <PlayerDock
             variant="sidebar"
@@ -319,6 +332,7 @@ export function App() {
             </span>
           </div>
         </div>
+      )}
 
         {/* Expanded Board Area */}
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center relative">
@@ -367,28 +381,38 @@ export function App() {
         </div>
 
         {/* Mobile Portrait Bottom P1 Dock (< md) */}
-        <div className="md:hidden shrink-0">
-          <PlayerDock
-            variant="mobile"
-            player={match.players[0]}
-            match={match}
-            isActive={match.activePlayerIndex === 0}
-            isAnimating={isAnimating}
-            isRollingDie={isRollingDie && rollingPlayerIndex === 0}
-            dieValue={playerDieValues[0]}
-            onSelectDiceMode={handleSelectDiceMode}
-            onRollDice={handleRollDice}
-            onActivateSignature={handleActivateSignature}
-            onInspectHero={setInspectedPlayerIndex}
-            onOpenAttackDrawer={setMobileDrawerPlayer}
-          />
-        </div>
+        {!isDesktop && (
+          <div className="shrink-0">
+            <PlayerDock
+              variant="mobile"
+              player={match.players[0]}
+              match={match}
+              isActive={match.activePlayerIndex === 0}
+              isAnimating={isAnimating}
+              isRollingDie={isRollingDie && rollingPlayerIndex === 0}
+              dieValue={playerDieValues[0]}
+              onSelectDiceMode={handleSelectDiceMode}
+              onRollDice={handleRollDice}
+              onActivateSignature={handleActivateSignature}
+              onInspectHero={setInspectedPlayerIndex}
+              onOpenAttackDrawer={setMobileDrawerPlayer}
+            />
+          </div>
+        )}
       </div>
 
       {/* Accessible Overlays & Modals */}
-      <DiceThrowOverlay throwData={activeDiceThrow} onSkip={skipDiceThrow} />
+      <DiceThrowOverlay
+        throwData={activeDiceThrow}
+        onSkip={skipDiceThrow}
+        fallbackFocusRef={appRootRef}
+      />
 
-      <AttackClashOverlay clash={attackClash} onDismiss={dismissAttackClash} />
+      <AttackClashOverlay
+        clash={attackClash}
+        onDismiss={dismissAttackClash}
+        fallbackFocusRef={appRootRef}
+      />
 
       {mobileDrawerPlayer !== null && (
         <MobilePowerDrawer

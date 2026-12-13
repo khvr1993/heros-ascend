@@ -29,6 +29,11 @@ import {
 /** Landing on the rival's tile knocks them back this many tiles. */
 export const CLASH_KNOCKBACK_TILES = 10;
 
+/** Base damage plus the attacker's own passive bonus (Thor +5). */
+export function getEffectiveAttackDamage(attack: AttackPower, attackerHeroId: HeroId): number {
+  return attack.damage + (attackerHeroId === 'thor' ? 5 : 0);
+}
+
 let logCounter = 1;
 let eventCounter = 1;
 let outcomeCounter = 1;
@@ -374,11 +379,19 @@ export function resolveDiceMove(
   nextState: MatchState;
   movePath: number[];
   clashTriggered: boolean;
+  clashDamage: number;
   bonusRoll: boolean;
   rawRoll: number;
 } {
   if (state.phase !== 'idle') {
-    return { nextState: state, movePath: [], clashTriggered: false, bonusRoll: false, rawRoll: 1 };
+    return {
+      nextState: state,
+      movePath: [],
+      clashTriggered: false,
+      clashDamage: 0,
+      bonusRoll: false,
+      rawRoll: 1,
+    };
   }
 
   const players = clonePlayers(state.players);
@@ -415,6 +428,7 @@ export function resolveDiceMove(
       nextState: endTurn(nextState, nextIdx),
       movePath: [active.tile],
       clashTriggered: false,
+      clashDamage: 0,
       bonusRoll: false,
       rawRoll: 0,
     };
@@ -505,6 +519,7 @@ export function resolveDiceMove(
       },
       movePath,
       clashTriggered: false,
+      clashDamage: 0,
       bonusRoll: false,
       rawRoll,
     };
@@ -512,9 +527,11 @@ export function resolveDiceMove(
 
   // Hero Clash: landing directly on opponent's tile knocks them back 10 & deals 10 HP!
   let clashTriggered = false;
+  let clashDamage = 0;
   if (active.tile === opponent.tile && active.tile > 1) {
     clashTriggered = true;
     const clashDmg = applyDamageReduction(opponent, 10);
+    clashDamage = clashDmg;
     const prevOppTile = opponent.tile;
     opponent.tile = Math.max(1, opponent.tile - CLASH_KNOCKBACK_TILES);
     active.damageDealt += clashDmg;
@@ -613,6 +630,7 @@ export function resolveDiceMove(
             },
             movePath,
             clashTriggered,
+            clashDamage,
             bonusRoll: false,
             rawRoll,
           };
@@ -694,6 +712,7 @@ export function resolveDiceMove(
       },
       movePath,
       clashTriggered,
+      clashDamage,
       bonusRoll: true,
       rawRoll,
     };
@@ -703,6 +722,7 @@ export function resolveDiceMove(
     nextState: endTurn(updated, oppIdx),
     movePath,
     clashTriggered,
+    clashDamage,
     bonusRoll: false,
     rawRoll,
   };
@@ -723,7 +743,7 @@ export function previewAttackOutcome(
   const attack = ATTACK_POWERS[selection.attackId];
   if (!attack || attack.heroId !== attacker.heroId) return null;
 
-  const rawDamage = attack.damage + (attacker.heroId === 'thor' ? 5 : 0);
+  const rawDamage = getEffectiveAttackDamage(attack, attacker.heroId);
   const projectedDamage = applyDamageReduction(defender, rawDamage);
   const projectedKnockback = attack.knockback;
 
@@ -807,7 +827,7 @@ export function initiateAttack(
   const defenderStartTile = defender.tile;
 
   // Calculate damage (Thor +5 passive, Captain America -20% passive)
-  const rawDamage = attack.damage + (attacker.heroId === 'thor' ? 5 : 0);
+  const rawDamage = getEffectiveAttackDamage(attack, attacker.heroId);
   const finalDamage = applyDamageReduction(defender, rawDamage);
   const finalKnockback = attack.knockback;
 

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { RefObject, useRef } from 'react';
 import { HEROES } from '../game/catalog';
 import { getHeroAvatar } from '../game/heroAssets';
 import { DiceMode, HeroId } from '../game/types';
@@ -18,9 +18,14 @@ export interface ActiveDiceThrow {
 interface DiceThrowOverlayProps {
   throwData: ActiveDiceThrow | null;
   onSkip?: () => void;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, onSkip }) => {
+export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({
+  throwData,
+  onSkip,
+  fallbackFocusRef,
+}) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const skipBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -30,6 +35,7 @@ export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, o
     initialFocusRef: skipBtnRef,
     onClose: onSkip,
     restoreFocus: true,
+    fallbackFocusRef,
   });
 
   if (!throwData) return null;

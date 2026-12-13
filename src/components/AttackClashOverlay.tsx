@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { RefObject, useRef } from 'react';
 import { HEROES } from '../game/catalog';
 import { getHeroAvatar } from '../game/heroAssets';
 import { HeroId } from '../game/types';
@@ -22,9 +22,14 @@ export interface AttackClashVisual {
 interface AttackClashOverlayProps {
   clash: AttackClashVisual | null;
   onDismiss?: () => void;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash, onDismiss }) => {
+export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({
+  clash,
+  onDismiss,
+  fallbackFocusRef,
+}) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const dismissBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -34,6 +39,7 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash, o
     initialFocusRef: dismissBtnRef,
     onClose: onDismiss,
     restoreFocus: true,
+    fallbackFocusRef,
   });
 
   if (!clash) return null;

@@ -373,6 +373,22 @@ test('migrateMatchSnapshot upgrades legacy v1/v2 snapshots to current schema ver
 
   assert.equal(migrateMatchSnapshot({ schemaVersion: 999, match: legacyV2.match }), null);
   assert.equal(migrateMatchSnapshot({ schemaVersion: 2, match: { players: [] } }), null);
+
+  // A stale player flag must not override the saved game mode.
+  const staleFlags = {
+    ...legacyV2,
+    match: {
+      ...legacyV2.match,
+      players: [
+        { heroId: 'thor', tile: 34, hp: 90, xp: 120, isAI: true },
+        { heroId: 'goku', tile: 28, hp: 85, xp: 40, isAI: false },
+      ],
+    },
+  };
+  const repaired = migrateMatchSnapshot(staleFlags);
+  assert.ok(repaired);
+  assert.equal(repaired.match.players[0].isAI, false);
+  assert.equal(repaired.match.players[1].isAI, true);
 });
 
 test('hero clash knocks the rival back 10 tiles and deals 10 HP', () => {
@@ -381,9 +397,10 @@ test('hero clash knocks the rival back 10 tiles and deals 10 HP', () => {
   state.players[1].tile = 50;
   state.players[1].hp = 100;
 
-  const { nextState, clashTriggered } = resolveDiceMove(state, 3);
+  const { nextState, clashTriggered, clashDamage } = resolveDiceMove(state, 3);
 
   assert.equal(clashTriggered, true);
+  assert.equal(clashDamage, 10);
   assert.equal(nextState.players[0].tile, 50);
   assert.equal(nextState.players[1].tile, 50 - CLASH_KNOCKBACK_TILES);
   assert.equal(nextState.players[1].hp, 90);

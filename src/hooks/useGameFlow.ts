@@ -500,7 +500,7 @@ export function useGameFlow() {
 
     const diceMode: DiceMode = match.diceModesEnabled ? match.selectedDiceMode : 'standard';
     const result = resolveDiceMove(match);
-    const { nextState, movePath, clashTriggered, rawRoll } = result;
+    const { nextState, movePath, clashTriggered, clashDamage, rawRoll } = result;
     const effective = nextState.lastRoll?.effective ?? rawRoll;
 
     setIsAnimating(true);
@@ -570,7 +570,7 @@ export function useGameFlow() {
                 outcome: 'clash',
                 headline: 'HERO CLASH!',
                 detail: `${actor.name} collided with ${opp.name} and knocked them back to Tile ${nextState.players[oppIdx].tile}!`,
-                damageDealt: 10,
+                damageDealt: clashDamage,
                 knockbackApplied: Math.max(0, opp.tile - nextState.players[oppIdx].tile),
                 defenderStartTile: opp.tile,
                 defenderEndTile: nextState.players[oppIdx].tile,

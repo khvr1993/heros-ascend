@@ -44,6 +44,29 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function getDatabase(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = openDatabase()
+      .then((db) => {
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        return db;
+      })
+      .catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
+  }
+  return dbPromise;
+}
+
 function isValidHeroId(val: unknown): val is HeroId {
   return typeof val === 'string' && val in HEROES;
 }
@@ -51,14 +74,16 @@ function isValidHeroId(val: unknown): val is HeroId {
 function normalizePlayer(raw: Partial<PlayerState>, fallbackIndex: 0 | 1): PlayerState | null {
   if (!raw || !isValidHeroId(raw.heroId)) return null;
   const hero = HEROES[raw.heroId];
+  const maxHp =
+    typeof raw.maxHp === 'number' ? Math.max(1, Math.min(hero.maxHp, raw.maxHp)) : hero.maxHp;
   return {
     index: raw.index === 1 ? 1 : fallbackIndex,
     heroId: raw.heroId,
     name: typeof raw.name === 'string' ? raw.name : hero.name,
     isAI: Boolean(raw.isAI),
     tile: typeof raw.tile === 'number' ? Math.max(1, Math.min(100, Math.round(raw.tile))) : 1,
-    hp: typeof raw.hp === 'number' ? Math.max(0, Math.min(hero.maxHp, raw.hp)) : hero.maxHp,
-    maxHp: typeof raw.maxHp === 'number' ? raw.maxHp : hero.maxHp,
+    hp: typeof raw.hp === 'number' ? Math.max(0, Math.min(maxHp, raw.hp)) : maxHp,
+    maxHp,
     xp: typeof raw.xp === 'number' ? Math.max(0, Math.min(MAX_XP, raw.xp)) : 0,
     maxXp: MAX_XP,
     attackCooldown:
@@ -111,6 +136,11 @@ export function migrateMatchSnapshot(raw: unknown): SavedMatchSnapshot | null {
   const diceModesEnabled = Boolean(
     candidate.diceModesEnabled ?? candidate.match.diceModesEnabled ?? false
   );
+
+  // The saved player flags are not authoritative: a legacy AI save can lose `isAI`.
+  // `gameMode` is the source of truth for who the AI controls.
+  p1.isAI = false;
+  p2.isAI = gameMode === 'ai';
 
   const normalizedMatch: MatchState = {
     mode: candidate.match.mode === 'pvp' ? 'pvp' : gameMode,
@@ -165,7 +195,7 @@ export function saveMatchProgress(
 
   writeQueue = writeQueue.then(async () => {
     try {
-      const db = await openDatabase();
+      const db = await getDatabase();
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
@@ -176,14 +206,8 @@ export function saveMatchProgress(
           ...snapshot,
         };
         store.put(record);
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error ?? new Error('Failed to save match snapshot.'));
-        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to save match snapshot.'));
       });
     } catch {
       // Ignore storage quota or private-mode errors gracefully
@@ -197,19 +221,13 @@ export async function loadMatchProgress(): Promise<SavedMatchSnapshot | null> {
   if (!isIndexedDbAvailable()) return null;
   try {
     await writeQueue;
-    const db = await openDatabase();
+    const db = await getDatabase();
     return await new Promise<SavedMatchSnapshot | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(ACTIVE_SAVE_KEY);
-      req.onsuccess = () => {
-        db.close();
-        resolve(normalizeSnapshot(req.result));
-      };
-      req.onerror = () => {
-        db.close();
-        reject(req.error ?? new Error('Failed to load match snapshot.'));
-      };
+      req.onsuccess = () => resolve(normalizeSnapshot(req.result));
+      req.onerror = () => reject(req.error ?? new Error('Failed to load match snapshot.'));
     });
   } catch {
     return null;
@@ -221,19 +239,13 @@ export function clearMatchProgress(): Promise<void> {
 
   writeQueue = writeQueue.then(async () => {
     try {
-      const db = await openDatabase();
+      const db = await getDatabase();
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
         store.delete(ACTIVE_SAVE_KEY);
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error ?? new Error('Failed to clear match snapshot.'));
-        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to clear match snapshot.'));
       });
     } catch {
       // Ignore storage deletion errors gracefully

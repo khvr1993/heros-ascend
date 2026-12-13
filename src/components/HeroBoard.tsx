@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { SPECIAL_TILE_MAP, WIN_TILE, getSpecialTileDetails } from '../game/catalog';
 import { getPathDirectionArrow, getVisualBoardOrder } from '../game/engine';
 import { AttackPreview, MatchState, TileCategory } from '../game/types';
@@ -38,6 +38,151 @@ function getCategoryStyles(category: TileCategory | undefined) {
   };
 }
 
+interface StaticTile {
+  tileNum: number;
+  isSpecial: boolean;
+  details: ReturnType<typeof getSpecialTileDetails>;
+  catStyle: ReturnType<typeof getCategoryStyles>;
+  arrow: string;
+  isStart: boolean;
+  isWin: boolean;
+  isBigWarp: boolean;
+  baseClass: string;
+  numberClass: string;
+  arrowClass: string;
+  ariaLabel: string;
+}
+
+const STATIC_TILES: StaticTile[] = getVisualBoardOrder().map((tileNum) => {
+  const special = SPECIAL_TILE_MAP[tileNum];
+  const details = special ? getSpecialTileDetails(tileNum) : null;
+  const catStyle = getCategoryStyles(special?.category);
+  const isStart = tileNum === 1;
+  const isWin = tileNum === WIN_TILE;
+  const isBigWarp =
+    special?.category === 'self' &&
+    (special.powerId === 'hyper_warp' ||
+      special.powerId === 'quantum_leap' ||
+      special.powerId === 'bifrost_warp');
+  const isAltRow = Math.floor((tileNum - 1) / 10) % 2 === 1;
+
+  const baseClass = `relative group flex flex-col justify-between p-[2px] sm:p-1 rounded-[4px] sm:rounded-md border text-left transition-colors duration-150 overflow-hidden cursor-pointer ${
+    isWin
+      ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-200 shadow-[inset_0_0_12px_rgba(255,251,235,0.55)]'
+      : isStart
+      ? 'bg-[#132033] border-amber-400/50'
+      : isBigWarp
+      ? 'bg-gradient-to-br from-emerald-900/90 via-teal-950/90 to-[#0C1D1B] border-emerald-400/75 shadow-[inset_0_0_10px_rgba(52,211,153,0.25)]'
+      : special
+      ? catStyle.bg
+      : isAltRow
+      ? 'bg-[#121927] border-white/[0.06] hover:bg-[#182235]'
+      : 'bg-[#0F1522] border-white/[0.06] hover:bg-[#182235]'
+  }`;
+
+  const numberClass = `font-mono-num font-bold text-[7.5px] sm:text-[10px] md:text-[11px] leading-none ${
+    isWin
+      ? 'text-slate-950 font-extrabold'
+      : isStart
+      ? 'text-amber-300'
+      : isBigWarp
+      ? 'text-emerald-200'
+      : 'text-slate-400'
+  }`;
+
+  const arrowClass = `text-[6.5px] sm:text-[9px] leading-none opacity-55 ${
+    isWin ? 'text-slate-950 opacity-100' : 'text-slate-500'
+  }`;
+
+  return {
+    tileNum,
+    isSpecial: Boolean(special),
+    details,
+    catStyle,
+    arrow: getPathDirectionArrow(tileNum),
+    isStart,
+    isWin,
+    isBigWarp,
+    baseClass,
+    numberClass,
+    arrowClass,
+    ariaLabel: `Tile ${tileNum}${details?.power ? `: ${details.power.name}` : ''}`,
+  };
+});
+
+interface BoardTileProps {
+  tile: StaticTile;
+  isHighlighted: boolean;
+  isPreviewLanding: boolean;
+  onHover: (tileNum: number) => void;
+  onUnhover: (tileNum: number) => void;
+  onToggle: (tileNum: number) => void;
+}
+
+const BoardTile: React.FC<BoardTileProps> = memo(
+  ({ tile, isHighlighted, isPreviewLanding, onHover, onUnhover, onToggle }) => {
+    const { tileNum, details, catStyle, isWin, isStart, isBigWarp } = tile;
+
+    const handleEnter = useCallback(() => onHover(tileNum), [onHover, tileNum]);
+    const handleLeave = useCallback(() => onUnhover(tileNum), [onUnhover, tileNum]);
+    const handleClick = useCallback(() => onToggle(tileNum), [onToggle, tileNum]);
+
+    return (
+      <button
+        type="button"
+        onClick={handleClick}
+        onMouseEnter={handleEnter}
+        onMouseLeave={handleLeave}
+        className={`${tile.baseClass} ${
+          isHighlighted
+            ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)] z-10'
+            : ''
+        } ${
+          isPreviewLanding
+            ? 'ring-2 ring-rose-400 shadow-[0_0_14px_rgba(244,63,94,0.8)] z-10 animate-pulse'
+            : ''
+        }`}
+        aria-label={tile.ariaLabel}
+      >
+        <div className="flex items-start justify-between w-full leading-none">
+          <span className={tile.numberClass}>{tileNum}</span>
+          <span className={tile.arrowClass}>{tile.arrow}</span>
+        </div>
+
+        {isWin ? (
+          <div className="flex flex-col items-center justify-center my-auto">
+            <span className="text-xs sm:text-base md:text-lg leading-none">🏆</span>
+            <span className="hidden sm:block font-mono-num text-[7px] font-extrabold uppercase tracking-wider text-slate-950">
+              FINISH
+            </span>
+          </div>
+        ) : isStart ? (
+          <div className="flex flex-col items-center justify-center my-auto">
+            <span className="font-mono-num text-[7.5px] sm:text-[9px] font-extrabold uppercase tracking-wider text-amber-300/90">
+              START
+            </span>
+          </div>
+        ) : details?.power ? (
+          <div className="flex flex-col items-center justify-center my-auto leading-none">
+            <span className="text-[11px] sm:text-sm md:text-base leading-none">
+              {details.power.icon}
+            </span>
+            <span
+              className={`font-mono-num text-[6.5px] sm:text-[8px] font-bold truncate max-w-full mt-0.5 leading-none ${
+                isBigWarp ? 'text-amber-200' : catStyle.badge
+              }`}
+            >
+              {details.power.shortLabel}
+            </span>
+          </div>
+        ) : null}
+      </button>
+    );
+  }
+);
+
+BoardTile.displayName = 'BoardTile';
+
 export const HeroBoard: React.FC<HeroBoardProps> = ({
   match,
   displayTiles,
@@ -49,9 +194,30 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
   highlightTiles,
   shaking,
 }) => {
-  const [inspectedTile, setInspectedTile] = useState<number | null>(null);
-  const visualOrder = useMemo(() => getVisualBoardOrder(), []);
+  // Hover previews are transient; a click pins the tooltip until it is clicked again.
+  const [inspect, setInspect] = useState<{ hovered: number | null; pinned: number | null }>({
+    hovered: null,
+    pinned: null,
+  });
   const highlightSet = useMemo(() => new Set(highlightTiles), [highlightTiles]);
+
+  const handleHover = useCallback((tileNum: number) => {
+    if (!SPECIAL_TILE_MAP[tileNum]) return;
+    setInspect((prev) => (prev.hovered === tileNum ? prev : { ...prev, hovered: tileNum }));
+  }, []);
+
+  const handleUnhover = useCallback((tileNum: number) => {
+    setInspect((prev) => (prev.hovered === tileNum ? { ...prev, hovered: null } : prev));
+  }, []);
+
+  const handleToggle = useCallback((tileNum: number) => {
+    if (!SPECIAL_TILE_MAP[tileNum]) return;
+    setInspect((prev) =>
+      prev.pinned === tileNum ? { hovered: null, pinned: null } : { hovered: null, pinned: tileNum }
+    );
+  }, []);
+
+  const inspectedTile = inspect.pinned ?? inspect.hovered;
   const inspectedDetails = inspectedTile ? getSpecialTileDetails(inspectedTile) : null;
 
   return (
@@ -68,111 +234,17 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
         >
           {/* Inner 10x10 Grid */}
           <div className="relative h-full w-full grid grid-cols-10 grid-rows-10 gap-[2px] sm:gap-[3px]">
-            {visualOrder.map((tileNum) => {
-              const special = SPECIAL_TILE_MAP[tileNum];
-              const details = special ? getSpecialTileDetails(tileNum) : null;
-              const catStyle = getCategoryStyles(special?.category);
-              const arrow = getPathDirectionArrow(tileNum);
-              const isStart = tileNum === 1;
-              const isWin = tileNum === WIN_TILE;
-              const isHighlighted = highlightSet.has(tileNum);
-              const isPreviewLanding = attackPreview?.defenderEndTile === tileNum;
-              const isBigWarp =
-                special?.category === 'self' &&
-                (special.powerId === 'hyper_warp' ||
-                  special.powerId === 'quantum_leap' ||
-                  special.powerId === 'bifrost_warp');
-
-              const rowFromBottom = Math.floor((tileNum - 1) / 10);
-              const isAltRow = rowFromBottom % 2 === 1;
-
-              return (
-                <button
-                  key={tileNum}
-                  type="button"
-                  onClick={() => setInspectedTile(inspectedTile === tileNum ? null : tileNum)}
-                  onMouseEnter={() => {
-                    if (special) setInspectedTile(tileNum);
-                  }}
-                  onMouseLeave={() => {
-                    if (inspectedTile === tileNum) setInspectedTile(null);
-                  }}
-                  className={`relative group flex flex-col justify-between p-[2px] sm:p-1 rounded-[4px] sm:rounded-md border text-left transition-colors duration-150 overflow-hidden cursor-pointer ${
-                    isWin
-                      ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-200 shadow-[inset_0_0_12px_rgba(255,251,235,0.55)]'
-                      : isStart
-                      ? 'bg-[#132033] border-amber-400/50'
-                      : isBigWarp
-                      ? 'bg-gradient-to-br from-emerald-900/90 via-teal-950/90 to-[#0C1D1B] border-emerald-400/75 shadow-[inset_0_0_10px_rgba(52,211,153,0.25)]'
-                      : special
-                      ? catStyle.bg
-                      : isAltRow
-                      ? 'bg-[#121927] border-white/[0.06] hover:bg-[#182235]'
-                      : 'bg-[#0F1522] border-white/[0.06] hover:bg-[#182235]'
-                  } ${
-                    isHighlighted
-                      ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)] z-10'
-                      : ''
-                  } ${
-                    isPreviewLanding
-                      ? 'ring-2 ring-rose-400 shadow-[0_0_14px_rgba(244,63,94,0.8)] z-10 animate-pulse'
-                      : ''
-                  }`}
-                  aria-label={`Tile ${tileNum}${details?.power ? `: ${details.power.name}` : ''}`}
-                >
-                  <div className="flex items-start justify-between w-full leading-none">
-                    <span
-                      className={`font-mono-num font-bold text-[7.5px] sm:text-[10px] md:text-[11px] leading-none ${
-                        isWin
-                          ? 'text-slate-950 font-extrabold'
-                          : isStart
-                          ? 'text-amber-300'
-                          : isBigWarp
-                          ? 'text-emerald-200'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {tileNum}
-                    </span>
-                    <span
-                      className={`text-[6.5px] sm:text-[9px] leading-none opacity-55 ${
-                        isWin ? 'text-slate-950 opacity-100' : 'text-slate-500'
-                      }`}
-                    >
-                      {arrow}
-                    </span>
-                  </div>
-
-                  {isWin ? (
-                    <div className="flex flex-col items-center justify-center my-auto">
-                      <span className="text-xs sm:text-base md:text-lg leading-none">🏆</span>
-                      <span className="hidden sm:block font-mono-num text-[7px] font-extrabold uppercase tracking-wider text-slate-950">
-                        FINISH
-                      </span>
-                    </div>
-                  ) : isStart ? (
-                    <div className="flex flex-col items-center justify-center my-auto">
-                      <span className="font-mono-num text-[7.5px] sm:text-[9px] font-extrabold uppercase tracking-wider text-amber-300/90">
-                        START
-                      </span>
-                    </div>
-                  ) : details?.power ? (
-                    <div className="flex flex-col items-center justify-center my-auto leading-none">
-                      <span className="text-[11px] sm:text-sm md:text-base leading-none">
-                        {details.power.icon}
-                      </span>
-                      <span
-                        className={`font-mono-num text-[6.5px] sm:text-[8px] font-bold truncate max-w-full mt-0.5 leading-none ${
-                          isBigWarp ? 'text-amber-200' : catStyle.badge
-                        }`}
-                      >
-                        {details.power.shortLabel}
-                      </span>
-                    </div>
-                  ) : null}
-                </button>
-              );
-            })}
+            {STATIC_TILES.map((tile) => (
+              <BoardTile
+                key={tile.tileNum}
+                tile={tile}
+                isHighlighted={highlightSet.has(tile.tileNum)}
+                isPreviewLanding={attackPreview?.defenderEndTile === tile.tileNum}
+                onHover={handleHover}
+                onUnhover={handleUnhover}
+                onToggle={handleToggle}
+              />
+            ))}
 
             <BoardOverlays
               match={match}

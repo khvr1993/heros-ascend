@@ -44,8 +44,6 @@ export function useAiTurn({
     const active = match.players[match.activePlayerIndex];
     if (!active.isAI) return;
 
-    let followUpTaskId: number | null = null;
-
     const taskId = schedule(() => {
       if (active.skipTurns > 0) {
         onRollDice();
@@ -65,8 +63,8 @@ export function useAiTurn({
 
       const desiredDice = chooseAiDiceMode(match);
       if (desiredDice !== match.selectedDiceMode) {
+        // The new match object re-runs this effect, which then schedules the roll.
         setMatch((prev) => setDiceMode(prev, desiredDice));
-        followUpTaskId = schedule(() => onRollDice(), 240);
       } else {
         onRollDice();
       }
@@ -74,9 +72,6 @@ export function useAiTurn({
 
     return () => {
       cancelTask(taskId);
-      if (followUpTaskId !== null) {
-        cancelTask(followUpTaskId);
-      }
     };
   }, [
     screen,

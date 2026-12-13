@@ -113,7 +113,7 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     passiveName: 'Saiyan Zenkai',
     passiveDesc: 'Health Collapse revives at 75 HP with +35 bonus Power XP.',
     signatureName: 'Super Saiyan Surge',
-    signatureDesc: 'Restore +25 HP, gain +35 Power XP, and earn a Bonus Roll!',
+    signatureDesc: 'Restore +25 HP and gain +35 Power XP without ending your turn.',
     heroAttacks: [
       'goku_ki_volley',
       'goku_solar_flare',

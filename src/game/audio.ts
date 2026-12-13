@@ -35,7 +35,7 @@ class SoundEngine {
   public unlockAudio() {
     this.bindVoicesChanged();
     const ctx = this.getContext();
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && ctx.state !== 'running') {
       ctx.resume().catch(() => {});
     }
   }
@@ -233,8 +233,11 @@ class SoundEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
+      // 'suspended' (no gesture yet) and 'interrupted' (iOS/Safari) both freeze currentTime,
+      // so scheduling now would queue the sound at a stale timestamp and play it late.
       this.ctx.resume().catch(() => {});
+      return null;
     }
     return this.ctx;
   }

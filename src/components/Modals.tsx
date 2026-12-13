@@ -10,6 +10,7 @@ import {
   WIN_TILE,
 } from '../game/catalog';
 import { getHeroAvatar } from '../game/heroAssets';
+import { getEffectiveAttackDamage } from '../game/engine';
 import { GameMode, MatchState } from '../game/types';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
@@ -36,6 +37,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     open: isOpen,
     containerRef: dialogRef,
     initialFocusRef: rematchBtnRef,
+    // The match is over, so Escape must not reach the global shortcut and stack the Pause modal.
+    onClose: () => {},
     restoreFocus: true,
   });
 
@@ -432,7 +435,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ open, onClose }) => {
                       </span>
                     </div>
                     <div className="text-[10px] font-bold text-slate-400">
-                      {HEROES[a.heroId].name} · -{a.damage} HP · -{a.knockback} Tiles
+                      {HEROES[a.heroId].name} · -{getEffectiveAttackDamage(a, a.heroId)} HP · -{a.knockback} Tiles
                       {a.skipTurn ? ' · Stun' : ''}
                     </div>
                     <p className="text-[11px] text-slate-300 mt-0.5">{a.description}</p>

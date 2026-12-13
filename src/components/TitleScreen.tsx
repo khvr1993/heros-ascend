@@ -358,7 +358,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             },
           ].map((card) => (
             <section
-              key={card.roleLabel}
+              key={card.testPrefix}
               className="rounded-xl border border-white/10 bg-[#111826]/95 p-4 shadow-[0_14px_36px_rgba(0,0,0,0.45)]"
             >
               {/* Selected Hero Spotlight */}

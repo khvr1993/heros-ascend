@@ -21,6 +21,7 @@ interface UseDialogFocusTrapOptions {
   onClose?: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
   restoreFocus?: boolean;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -36,6 +37,7 @@ export function useDialogFocusTrap({
   onClose,
   initialFocusRef,
   restoreFocus = true,
+  fallbackFocusRef,
 }: UseDialogFocusTrapOptions): void {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -106,14 +108,18 @@ export function useDialogFocusTrap({
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', handleKeyDown, true);
 
-      if (restoreFocus && previousFocusRef.current && previousFocusRef.current.isConnected) {
+      if (restoreFocus) {
         const target = previousFocusRef.current;
         window.requestAnimationFrame(() => {
-          if (target.isConnected) {
+          // The trigger often unmounts or becomes disabled while the overlay is open
+          // (roll CTA, dice pad), which would otherwise drop focus onto <body>.
+          if (target?.isConnected && !target.hasAttribute('disabled')) {
             target.focus({ preventScroll: true });
+            return;
           }
+          fallbackFocusRef?.current?.focus({ preventScroll: true });
         });
       }
     };
-  }, [open, containerRef, initialFocusRef, restoreFocus]);
+  }, [open, containerRef, initialFocusRef, restoreFocus, fallbackFocusRef]);
 }

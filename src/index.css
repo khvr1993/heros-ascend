@@ -349,33 +349,44 @@
   animation: dice-result-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Turn Die Pulse Glow */
-@keyframes turn-die-pulse-amber {
+/* Turn Die Pulse Glow.
+   The animated part lives on a pseudo-element and only touches `opacity`,
+   so the pulse stays on the compositor instead of repainting the button every frame. */
+@keyframes turn-die-glow {
   0%,
   to {
-    box-shadow: 0 0 0 0 #fbbf24a6, 0 6px 24px #f59e0b73;
+    opacity: 0;
   }
   50% {
-    box-shadow: 0 0 0 6px #fbbf2400, 0 8px 30px #fbbf24b8;
-  }
-}
-
-@keyframes turn-die-pulse-sky {
-  0%,
-  to {
-    box-shadow: 0 0 0 0 #38bdf8a6, 0 6px 24px #0ea5e973;
-  }
-  50% {
-    box-shadow: 0 0 0 6px #38bdf800, 0 8px 30px #38bdf8b8;
+    opacity: 1;
   }
 }
 
 .animate-turn-die-amber {
-  animation: 1.8s ease-in-out infinite turn-die-pulse-amber;
+  box-shadow: 0 0 0 0 #fbbf24a6, 0 6px 24px #f59e0b73;
 }
 
 .animate-turn-die-sky {
-  animation: 1.8s ease-in-out infinite turn-die-pulse-sky;
+  box-shadow: 0 0 0 0 #38bdf8a6, 0 6px 24px #0ea5e973;
+}
+
+.animate-turn-die-amber::after,
+.animate-turn-die-sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: turn-die-glow 1.8s ease-in-out infinite;
+}
+
+.animate-turn-die-amber::after {
+  box-shadow: 0 8px 30px #fbbf24b8;
+}
+
+.animate-turn-die-sky::after {
+  box-shadow: 0 8px 30px #38bdf8b8;
 }
 
 /* Standing Hero 3D Hop Physics */
@@ -581,6 +592,8 @@
   .animate-dice-result-pop,
   .animate-turn-die-amber,
   .animate-turn-die-sky,
+  .animate-turn-die-amber::after,
+  .animate-turn-die-sky::after,
   .animate-hero-hop,
   .animate-hit-flash,
   .animate-attacker-lunge,
