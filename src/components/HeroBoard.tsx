@@ -1,33 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import {
-  HEROES,
-  SPECIAL_TILE_MAP,
-  WIN_TILE,
-  getSpecialTileDetails,
-} from '../game/catalog';
-import {
-  getPathDirectionArrow,
-  getTileCoordinates,
-  getVisualBoardOrder,
-} from '../game/engine';
+import { SPECIAL_TILE_MAP, WIN_TILE, getSpecialTileDetails } from '../game/catalog';
+import { getPathDirectionArrow, getVisualBoardOrder } from '../game/engine';
 import { AttackPreview, MatchState, TileCategory } from '../game/types';
+import { BoardHeroTokens } from './BoardHeroTokens';
+import { ActiveBeam, BoardOverlays, MovementTrail } from './BoardOverlays';
 
-export interface ActiveBeam {
-  fromTile: number;
-  toTile: number;
-  color: string;
-  label: string;
-  id: number;
-}
-
-export interface MovementTrail {
-  fromTile: number;
-  toTile: number;
-  heroName: string;
-  color: string;
-  tone: 'drop' | 'collapse' | 'boost';
-  id: number;
-}
+export type { ActiveBeam, MovementTrail };
 
 interface HeroBoardProps {
   match: MatchState;
@@ -74,36 +52,6 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
   const [inspectedTile, setInspectedTile] = useState<number | null>(null);
   const visualOrder = useMemo(() => getVisualBoardOrder(), []);
   const highlightSet = useMemo(() => new Set(highlightTiles), [highlightTiles]);
-
-  const p0Coords = getTileCoordinates(displayTiles[0]);
-  const p1Coords = getTileCoordinates(displayTiles[1]);
-  const sameTile = displayTiles[0] === displayTiles[1];
-
-  const p0Hero = HEROES[match.players[0].heroId];
-  const p1Hero = HEROES[match.players[1].heroId];
-
-  const beamCoords = attackBeam
-    ? {
-        from: getTileCoordinates(attackBeam.fromTile),
-        to: getTileCoordinates(attackBeam.toTile),
-      }
-    : null;
-
-  const trailCoords = movementTrail
-    ? {
-        from: getTileCoordinates(movementTrail.fromTile),
-        to: getTileCoordinates(movementTrail.toTile),
-      }
-    : null;
-
-  const previewCoords = attackPreview
-    ? {
-        attacker: getTileCoordinates(match.players[attackPreview.attackerIndex].tile),
-        defenderStart: getTileCoordinates(attackPreview.defenderStartTile),
-        defenderEnd: getTileCoordinates(attackPreview.defenderEndTile),
-      }
-    : null;
-
   const inspectedDetails = inspectedTile ? getSpecialTileDetails(inspectedTile) : null;
 
   return (
@@ -172,7 +120,6 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                   }`}
                   aria-label={`Tile ${tileNum}${details?.power ? `: ${details.power.name}` : ''}`}
                 >
-                  {/* Top row: Tile number + direction arrow */}
                   <div className="flex items-start justify-between w-full leading-none">
                     <span
                       className={`font-mono-num font-bold text-[7.5px] sm:text-[10px] md:text-[11px] leading-none ${
@@ -196,7 +143,6 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
                     </span>
                   </div>
 
-                  {/* Center / Bottom Special Icon */}
                   {isWin ? (
                     <div className="flex flex-col items-center justify-center my-auto">
                       <span className="text-xs sm:text-base md:text-lg leading-none">🏆</span>
@@ -228,266 +174,21 @@ export const HeroBoard: React.FC<HeroBoardProps> = ({
               );
             })}
 
-            {/* Attack Preview Trajectory Overlay */}
-            {previewCoords && attackPreview && (
-              <svg
-                className="absolute inset-0 w-full h-full pointer-events-none z-20"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-              >
-                <line
-                  x1={previewCoords.attacker.xPercent}
-                  y1={previewCoords.attacker.yPercent}
-                  x2={previewCoords.defenderStart.xPercent}
-                  y2={previewCoords.defenderStart.yPercent}
-                  stroke="#fb7185"
-                  strokeWidth="0.9"
-                  strokeDasharray="2 1.5"
-                  strokeLinecap="round"
-                  opacity="0.85"
-                />
-                {attackPreview.defenderEndTile !== attackPreview.defenderStartTile && (
-                  <>
-                    <line
-                      x1={previewCoords.defenderStart.xPercent}
-                      y1={previewCoords.defenderStart.yPercent}
-                      x2={previewCoords.defenderEnd.xPercent}
-                      y2={previewCoords.defenderEnd.yPercent}
-                      stroke={attackPreview.willCollapse ? '#f59e0b' : '#f43f5e'}
-                      strokeWidth="1.25"
-                      strokeLinecap="round"
-                    />
-                    <circle
-                      cx={previewCoords.defenderEnd.xPercent}
-                      cy={previewCoords.defenderEnd.yPercent}
-                      r="2.4"
-                      fill={attackPreview.willCollapse ? '#f59e0b' : '#f43f5e'}
-                      opacity="0.85"
-                    />
-                  </>
-                )}
-              </svg>
-            )}
+            <BoardOverlays
+              match={match}
+              attackPreview={attackPreview}
+              movementTrail={movementTrail}
+              attackBeam={attackBeam}
+            />
 
-            {/* Post-Attack / Post-Collapse Visible Position Shift Trail (Tile X -> Tile Y) */}
-            {trailCoords && movementTrail && (
-              <svg
-                key={movementTrail.id}
-                className="absolute inset-0 w-full h-full pointer-events-none z-25"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-              >
-                <defs>
-                  <filter id="trailGlow">
-                    <feGaussianBlur stdDeviation="0.9" result="blur" />
-                    <feMerge>
-                      <feMergeNode in="blur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
-                <line
-                  x1={trailCoords.from.xPercent}
-                  y1={trailCoords.from.yPercent}
-                  x2={trailCoords.to.xPercent}
-                  y2={trailCoords.to.yPercent}
-                  stroke={movementTrail.color}
-                  strokeWidth="2.1"
-                  strokeDasharray="2.4 1.6"
-                  strokeLinecap="round"
-                  filter="url(#trailGlow)"
-                  opacity="0.95"
-                />
-                <circle
-                  cx={trailCoords.from.xPercent}
-                  cy={trailCoords.from.yPercent}
-                  r="2.3"
-                  fill="#090D14"
-                  stroke={movementTrail.color}
-                  strokeWidth="0.9"
-                />
-                <circle
-                  cx={trailCoords.to.xPercent}
-                  cy={trailCoords.to.yPercent}
-                  r="2.7"
-                  fill={movementTrail.color}
-                  opacity="0.92"
-                />
-              </svg>
-            )}
-
-            {/* Floating Tile X -> Tile Y Movement Badge */}
-            {trailCoords && movementTrail && (
-              <div
-                key={`trail-badge-${movementTrail.id}`}
-                style={{
-                  left: `${Math.min(
-                    82,
-                    Math.max(18, (trailCoords.from.xPercent + trailCoords.to.xPercent) / 2)
-                  )}%`,
-                  top: `${Math.min(
-                    86,
-                    Math.max(12, (trailCoords.from.yPercent + trailCoords.to.yPercent) / 2)
-                  )}%`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-                className={`absolute z-40 pointer-events-none px-2.5 py-1 rounded-md border shadow-[0_8px_24px_rgba(0,0,0,0.85)] font-mono-num text-[10px] sm:text-xs font-extrabold whitespace-nowrap ${
-                  movementTrail.tone === 'collapse'
-                    ? 'bg-red-950/95 border-red-400 text-red-100'
-                    : movementTrail.tone === 'boost'
-                    ? 'bg-emerald-950/95 border-emerald-400 text-emerald-100'
-                    : 'bg-[#1A1510]/95 border-amber-400 text-amber-200'
-                }`}
-                data-testid="movement-trail-badge"
-              >
-                {movementTrail.heroName}: Tile {movementTrail.fromTile} → Tile {movementTrail.toTile}
-              </div>
-            )}
-
-            {/* Live Attack Beam Overlay */}
-            {beamCoords && attackBeam && (
-              <svg
-                key={attackBeam.id}
-                className="absolute inset-0 w-full h-full pointer-events-none z-30"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-              >
-                <defs>
-                  <filter id="beamGlow">
-                    <feGaussianBlur stdDeviation="1.4" result="coloredBlur" />
-                    <feMerge>
-                      <feMergeNode in="coloredBlur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
-                <line
-                  x1={beamCoords.from.xPercent}
-                  y1={beamCoords.from.yPercent}
-                  x2={beamCoords.to.xPercent}
-                  y2={beamCoords.to.yPercent}
-                  stroke={attackBeam.color}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                  filter="url(#beamGlow)"
-                  className="animate-beam"
-                />
-                <line
-                  x1={beamCoords.from.xPercent}
-                  y1={beamCoords.from.yPercent}
-                  x2={beamCoords.to.xPercent}
-                  y2={beamCoords.to.yPercent}
-                  stroke="#ffffff"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  className="animate-beam"
-                />
-                <circle
-                  cx={beamCoords.to.xPercent}
-                  cy={beamCoords.to.yPercent}
-                  r="4.5"
-                  fill={attackBeam.color}
-                  opacity="0.7"
-                  className="animate-ping"
-                />
-              </svg>
-            )}
-
-            {/* Animated Standing Hero Figurines (P1 Amber / P2 Sky) */}
-            {[
-              { idx: 0 as const, coords: p0Coords, hero: p0Hero, player: match.players[0] },
-              { idx: 1 as const, coords: p1Coords, hero: p1Hero, player: match.players[1] },
-            ].map(({ idx, coords, hero, player }) => {
-              const isActive = match.activePlayerIndex === idx && match.phase !== 'victory';
-              const isHopping = hoppingPlayer === idx;
-              const isHit = hitPlayer === idx;
-              const offsetX = sameTile ? (idx === 0 ? -12 : 12) : 0;
-              const offsetY = sameTile ? (idx === 0 ? -4 : 5) : 0;
-              const ringHex = idx === 0 ? '#fbbf24' : '#38bdf8';
-
-              return (
-                <div
-                  key={idx}
-                  data-testid={`hero-token-${idx}`}
-                  data-tile={displayTiles[idx]}
-                  style={{
-                    left: `${coords.xPercent}%`,
-                    top: `${coords.yPercent}%`,
-                    transform: `translate(calc(-50% + ${offsetX}px), calc(-62% + ${offsetY}px))`,
-                  }}
-                  className={`absolute pointer-events-none transition-all duration-180 ease-out ${
-                    isActive ? 'z-30' : 'z-20'
-                  }`}
-                >
-                  <div className="relative flex flex-col items-center">
-                    {/* Ground shadow */}
-                    <div
-                      className={`absolute -bottom-1 w-7 sm:w-9 h-2 sm:h-2.5 rounded-full bg-black/75 blur-[2px] transition-transform duration-150 ${
-                        isHopping ? 'scale-75 opacity-45' : 'scale-100 opacity-85'
-                      }`}
-                    />
-
-                    {/* Active turn pulsing aura */}
-                    {isActive && (
-                      <span
-                        className="absolute -bottom-1.5 w-9 h-3.5 sm:w-11 sm:h-4 rounded-full animate-ping opacity-55"
-                        style={{ backgroundColor: ringHex }}
-                      />
-                    )}
-
-                    {/* Standing Hero Standee */}
-                    <div
-                      className={`relative flex flex-col items-center ${
-                        isHopping ? 'animate-hero-hop' : ''
-                      } ${isHit ? 'animate-hit-flash' : ''}`}
-                    >
-                      <div
-                        className="relative w-8 h-9 sm:w-11 sm:h-12 md:w-12 md:h-14 rounded-t-xl rounded-b-lg p-[2px]"
-                        style={{
-                          background: `linear-gradient(180deg, ${ringHex}, #090d14)`,
-                          boxShadow: isActive
-                            ? `0 0 18px ${ringHex}, 0 8px 16px rgba(0,0,0,0.85)`
-                            : '0 6px 14px rgba(0,0,0,0.85)',
-                        }}
-                      >
-                        <img
-                          src={hero.avatar}
-                          alt={hero.name}
-                          draggable={false}
-                          className="w-full h-full object-cover object-top rounded-t-[10px] rounded-b-[6px]"
-                        />
-                      </div>
-
-                      {/* Pedestal Base Ring */}
-                      <div
-                        className="w-7 sm:w-10 h-1.5 sm:h-2 -mt-0.5 rounded-full border border-white/60 shadow-inner"
-                        style={{ backgroundColor: ringHex }}
-                      />
-                    </div>
-
-                    {/* Player Tag */}
-                    <span
-                      className={`-mt-0.5 px-1.5 py-[1px] rounded font-mono-num text-[7.5px] sm:text-[9px] font-extrabold uppercase shadow-md border border-black/40 ${
-                        idx === 0
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-sky-400 text-slate-950'
-                      }`}
-                    >
-                      {player.isAI ? 'AI' : `P${idx + 1}`}
-                    </span>
-
-                    {player.skipTurns > 0 && (
-                      <span className="absolute -top-2 -right-2 text-xs sm:text-sm drop-shadow animate-bounce">
-                        ❄️
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            <BoardHeroTokens
+              match={match}
+              displayTiles={displayTiles}
+              hoppingPlayer={hoppingPlayer}
+              hitPlayer={hitPlayer}
+            />
           </div>
 
-          {/* Floating Tile Inspector Tooltip */}
           {inspectedTile && inspectedDetails?.power && (
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-xs px-3 py-2 rounded-lg bg-[#0D131F]/95 border border-amber-400/45 shadow-2xl backdrop-blur-md pointer-events-none">
               <div className="flex items-center gap-2">

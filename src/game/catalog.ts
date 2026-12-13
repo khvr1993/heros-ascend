@@ -12,6 +12,7 @@ export const BOARD_SIZE = 100;
 export const BOARD_COLS = 10;
 export const MAX_XP = 100;
 export const MAX_ROLL_XP = 10;
+export const HERO_ATTACK_SLOTS = 4;
 export const ATTACK_COOLDOWN_TURNS = 2;
 
 export const HEROES: Record<HeroId, HeroDefinition> = {
@@ -20,7 +21,6 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     name: 'Thor',
     title: 'God of Thunder',
     tagline: 'Heavy lightning strikes & huge forward surges.',
-    avatar: './heroes/thor.jpg',
     primaryColor: 'from-sky-600 via-blue-700 to-indigo-900',
     secondaryColor: 'bg-sky-500/20 border-sky-400/50 text-sky-200',
     accentHex: '#38bdf8',
@@ -42,7 +42,6 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     name: 'Captain America',
     title: 'First Avenger',
     tagline: 'Tough Vibranium resilience & tactical shield knockbacks.',
-    avatar: './heroes/captain.jpg',
     primaryColor: 'from-blue-600 via-red-700 to-slate-900',
     secondaryColor: 'bg-blue-500/20 border-blue-400/50 text-blue-200',
     accentHex: '#3b82f6',
@@ -51,7 +50,7 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     passiveName: 'Super Soldier Grit',
     passiveDesc: 'Takes 20% less HP damage from rival attacks & hazards.',
     signatureName: 'Shield Rally',
-    signatureDesc: 'Restore +35 HP, advance +4 spaces, and cleanse Freeze.',
+    signatureDesc: 'Restore +35 HP and advance +4 spaces immediately.',
     heroAttacks: [
       'cap_shield_ricochet',
       'cap_concussion_bash',
@@ -64,7 +63,6 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     name: 'Spider-Man',
     title: 'Web-Slinger',
     tagline: 'Fast XP charge, web-yank knockbacks & hazard agility.',
-    avatar: './heroes/spider.jpg',
     primaryColor: 'from-rose-600 via-red-700 to-blue-950',
     secondaryColor: 'bg-rose-500/20 border-rose-400/50 text-rose-200',
     accentHex: '#f43f5e',
@@ -86,7 +84,6 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     name: 'Batman',
     title: 'Dark Knight',
     tagline: 'Starts battle-ready with bonus XP & ruthless knockbacks.',
-    avatar: './heroes/batman.jpg',
     primaryColor: 'from-slate-700 via-zinc-800 to-amber-950',
     secondaryColor: 'bg-amber-500/20 border-amber-400/50 text-amber-200',
     accentHex: '#f59e0b',
@@ -108,7 +105,6 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     name: 'Goku',
     title: 'Saiyan Warrior',
     tagline: 'Massive Ki blasts & Zenkai comeback power.',
-    avatar: './heroes/goku.jpg',
     primaryColor: 'from-orange-500 via-amber-600 to-blue-950',
     secondaryColor: 'bg-orange-500/20 border-orange-400/50 text-orange-200',
     accentHex: '#f97316',

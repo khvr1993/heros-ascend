@@ -4,10 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "vite --port=3000 --host=127.0.0.1",
+    "dev:network": "vite --port=3000 --host=0.0.0.0",
+    "dev:pwa": "VITE_PWA_DEV=true vite --port=3000 --host=127.0.0.1",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist dev-dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/game/engine.test.ts"
   },

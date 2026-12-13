@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { HEROES } from '../game/catalog';
+import { getHeroAvatar } from '../game/heroAssets';
 import { DiceMode, HeroId } from '../game/types';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { Dice3D } from './Dice3D';
 
 export interface ActiveDiceThrow {
@@ -19,17 +21,43 @@ interface DiceThrowOverlayProps {
 }
 
 export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, onSkip }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const skipBtnRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap({
+    open: Boolean(throwData),
+    containerRef: dialogRef,
+    initialFocusRef: skipBtnRef,
+    onClose: onSkip,
+    restoreFocus: true,
+  });
+
   if (!throwData) return null;
 
   const hero = HEROES[throwData.heroId];
   const isP1 = throwData.playerIndex === 0;
   const theme = isP1 ? 'amber' : 'sky';
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!onSkip) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSkip();
+    }
+  };
+
   return (
     <div
       key={throwData.id}
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${hero.name} dice roll`}
+      tabIndex={-1}
       onClick={onSkip}
-      className={`fixed inset-0 z-50 flex items-center justify-center ${
+      onKeyDown={handleKeyDown}
+      className={`fixed inset-0 z-50 flex items-center justify-center focus:outline-none ${
         onSkip ? 'cursor-pointer' : 'pointer-events-none'
       }`}
       data-testid="dice-throw-overlay"
@@ -48,7 +76,7 @@ export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, o
           }`}
         >
           <img
-            src={hero.avatar}
+            src={getHeroAvatar(throwData.heroId)}
             alt={hero.name}
             draggable={false}
             className="h-6 w-6 rounded-md object-cover object-top border border-white/30"
@@ -60,13 +88,10 @@ export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, o
 
         {/* Parabolic 3D Throw + Cast Shadow + Impact Slam Ring */}
         <div className="relative flex items-center justify-center">
-          {/* Dynamic Cast Shadow */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -bottom-8 h-8 w-32 rounded-full bg-black/85 animate-dice-shadow-throw"
           />
-
-          {/* Impact Slam Ring */}
           <div
             aria-hidden="true"
             className={`pointer-events-none absolute -bottom-6 h-24 w-24 rounded-full border-2 animate-dice-slam-ring ${
@@ -86,7 +111,7 @@ export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, o
           </div>
         </div>
 
-        {/* Settled Number Pop Badge */}
+        {/* Settled Number Pop Badge / Keyboard-Accessible Skip Button */}
         <div className="mt-10 h-12 flex items-center justify-center">
           {throwData.settled ? (
             <div
@@ -111,9 +136,22 @@ export const DiceThrowOverlay: React.FC<DiceThrowOverlayProps> = ({ throwData, o
                   : `Step${throwData.effective > 1 ? 's' : ''}`}
               </span>
             </div>
+          ) : onSkip ? (
+            <button
+              ref={skipBtnRef}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSkip();
+              }}
+              data-testid="skip-dice-throw-btn"
+              className="rounded-lg border border-white/15 bg-[#121926]/90 px-3.5 py-1.5 font-mono-num text-xs font-semibold uppercase tracking-widest text-slate-300 hover:border-amber-400/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+            >
+              Rolling… (Tap or Enter to skip)
+            </button>
           ) : (
             <span className="font-mono-num text-xs font-semibold uppercase tracking-widest text-slate-400">
-              {onSkip ? 'Rolling… (Tap to skip)' : 'Rolling…'}
+              Rolling…
             </span>
           )}
         </div>

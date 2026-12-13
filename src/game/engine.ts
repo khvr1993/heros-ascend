@@ -342,6 +342,15 @@ export function canPlayerAttackNow(state: MatchState, playerIndex: 0 | 1): boole
 }
 
 /**
+ * Check whether the active player is allowed to activate their Signature right now.
+ */
+export function canPlayerActivateSignature(state: MatchState, playerIndex: 0 | 1): boolean {
+  if (state.phase !== 'idle' || state.activePlayerIndex !== playerIndex) return false;
+  const player = state.players[playerIndex];
+  return !player.signatureUsed && player.skipTurns === 0;
+}
+
+/**
  * Roll value generator (can accept fixedRoll for deterministic testing).
  */
 export function rollDieValue(mode: DiceMode, rng: () => number = Math.random): number {
@@ -891,7 +900,7 @@ export function activateHeroSignature(state: MatchState): {
   const active = players[activeIdx];
   const opponent = players[oppIdx];
 
-  if (active.signatureUsed) return { nextState: state, movePath: [] };
+  if (active.signatureUsed || active.skipTurns > 0) return { nextState: state, movePath: [] };
 
   active.signatureUsed = true;
   const hero = HEROES[active.heroId];
@@ -915,8 +924,7 @@ export function activateHeroSignature(state: MatchState): {
       for (let t = from + 1; t <= to; t++) movePath.push(t);
       active.tile = to;
       active.hp = Math.min(active.maxHp, active.hp + 35);
-      active.skipTurns = 0;
-      detail = `Restored +35 HP, advanced ${from} → ${to}, & cleansed Freeze!`;
+      detail = `Restored +35 HP & advanced ${from} → ${to}!`;
       break;
     }
     case 'spider': {

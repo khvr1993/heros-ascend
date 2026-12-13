@@ -13,7 +13,6 @@ export interface HeroDefinition {
   name: string;
   title: string;
   tagline: string;
-  avatar: string;
   primaryColor: string;
   secondaryColor: string;
   accentHex: string;
@@ -23,7 +22,7 @@ export interface HeroDefinition {
   passiveDesc: string;
   signatureName: string;
   signatureDesc: string;
-  /** 4 Hero-specific attacks unlocked by accumulating Power XP */
+  /** Hero-specific attacks unlocked by accumulating Power XP */
   heroAttacks: string[];
 }
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BookOpen, Download, Flame, Play, RotateCcw, Sparkles, Swords, Trash2 } from 'lucide-react';
 import { HEROES, HERO_LIST } from '../game/catalog';
+import { getHeroAvatar } from '../game/heroAssets';
 import { SavedMatchSnapshot } from '../game/storage';
 import { GameMode, HeroId } from '../game/types';
 
@@ -120,13 +121,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="flex -space-x-2 shrink-0">
                   <img
-                    src={savedP1.avatar}
+                    src={getHeroAvatar(savedP1.id)}
                     alt={savedP1.name}
                     draggable={false}
                     className="h-9 w-9 rounded-md object-cover object-top border border-amber-400/80"
                   />
                   <img
-                    src={savedP2.avatar}
+                    src={getHeroAvatar(savedP2.id)}
                     alt={savedP2.name}
                     draggable={false}
                     className="h-9 w-9 rounded-md object-cover object-top border border-sky-400/80"
@@ -366,7 +367,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   className={`h-20 w-20 shrink-0 overflow-hidden rounded-lg border-2 bg-[#090D14] ${card.figurineBorder}`}
                 >
                   <img
-                    src={card.hero.avatar}
+                    src={getHeroAvatar(card.hero.id)}
                     alt={`${card.hero.name} 3D figurine`}
                     draggable={false}
                     className="h-full w-full object-cover object-top"
@@ -411,7 +412,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         }`}
                       >
                         <img
-                          src={h.avatar}
+                          src={getHeroAvatar(h.id)}
                           alt={h.name}
                           draggable={false}
                           className="h-full w-full object-cover object-top"

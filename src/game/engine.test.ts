@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ATTACK_COOLDOWN_TURNS,
+  HERO_ATTACK_SLOTS,
   HERO_LIST,
   MAX_ROLL_XP,
+  MAX_XP,
   SELF_POWER_UPS,
   SPECIAL_TILES,
   SPECIAL_TILE_MAP,
   WIN_TILE,
+  getHeroAttacks,
 } from './catalog';
 import {
   activateHeroSignature,
   calculateRollXp,
+  canPlayerActivateSignature,
   canPlayerAttackNow,
   chooseAiAttackSelection,
   chooseAiDiceMode,
@@ -23,7 +27,9 @@ import {
   previewAttackOutcome,
   resolveDiceMove,
   setDiceMode,
+  shouldAiUseSignature,
 } from './engine';
+import { SAVE_SCHEMA_VERSION, migrateMatchSnapshot } from './storage';
 
 test('10x10 Boustrophedon serpentine coordinates map correctly', () => {
   const t1 = getTileCoordinates(1);
@@ -298,4 +304,72 @@ test('vitality status maps HP ratios to Healthy (green), Warning (yellow), and C
   assert.equal(critical.level, 'critical');
   assert.equal(critical.label, 'Critical');
   assert.equal(critical.strokeHex, '#ef4444');
+});
+
+test('frozen players are blocked from activating Hero Signatures in engine', () => {
+  for (const hero of HERO_LIST) {
+    const state = createInitialMatch(hero.id, 'thor', 'ai');
+    state.players[0].skipTurns = 1;
+    state.players[0].hp = 40;
+    state.players[1].tile = 80;
+
+    assert.equal(
+      canPlayerActivateSignature(state, 0),
+      false,
+      `Expected ${hero.id} Signature CTA helper to block frozen player`
+    );
+
+    const { nextState, movePath } = activateHeroSignature(state);
+    assert.equal(nextState, state, `Expected activateHeroSignature to reject frozen ${hero.id}`);
+    assert.equal(movePath.length, 0);
+    assert.equal(nextState.players[0].signatureUsed, false);
+
+    // Also verify frozen AI cannot trigger signature
+    state.activePlayerIndex = 1;
+    state.players[1].skipTurns = 1;
+    assert.equal(shouldAiUseSignature(state), false);
+  }
+});
+
+test('all heroes define the configured HERO_ATTACK_SLOTS attack count', () => {
+  for (const hero of HERO_LIST) {
+    const attacks = getHeroAttacks(hero.id);
+    assert.equal(
+      attacks.length,
+      HERO_ATTACK_SLOTS,
+      `Expected ${hero.id} to have ${HERO_ATTACK_SLOTS} attacks`
+    );
+  }
+});
+
+test('migrateMatchSnapshot upgrades legacy v1/v2 snapshots to current schema version', () => {
+  const legacyV2 = {
+    schemaVersion: 2,
+    savedAt: 1700000000000,
+    p1Hero: 'thor',
+    p2Hero: 'goku',
+    gameMode: 'ai',
+    match: {
+      turnNumber: 6,
+      activePlayerIndex: 0,
+      turnHasRolled: false,
+      phase: 'idle',
+      selectedDiceMode: 'dash', // legacy flag with diceModesEnabled omitted
+      players: [
+        { heroId: 'thor', tile: 34, hp: 90, xp: 120 },
+        { heroId: 'goku', tile: 28, hp: 85, xp: 40, isAI: true },
+      ],
+    },
+  };
+
+  const migrated = migrateMatchSnapshot(legacyV2);
+  assert.ok(migrated);
+  assert.equal(migrated.schemaVersion, SAVE_SCHEMA_VERSION);
+  assert.equal(migrated.diceModesEnabled, false);
+  assert.equal(migrated.match.selectedDiceMode, 'standard');
+  assert.equal(migrated.match.players[0].xp, MAX_XP);
+  assert.equal(migrated.match.players[1].isAI, true);
+
+  assert.equal(migrateMatchSnapshot({ schemaVersion: 999, match: legacyV2.match }), null);
+  assert.equal(migrateMatchSnapshot({ schemaVersion: 2, match: { players: [] } }), null);
 });

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Swords, X } from 'lucide-react';
 import { ATTACK_COOLDOWN_TURNS, HEROES, getHeroAttacks } from '../game/catalog';
+import { getHeroAvatar } from '../game/heroAssets';
 import { AttackPreview, AttackSelection, MatchState, PlayerState } from '../game/types';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 interface MobilePowerDrawerProps {
   open: boolean;
@@ -32,10 +34,22 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
   onSelectAttack,
   onLaunchAttack,
 }) => {
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap({
+    open,
+    containerRef: drawerRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+    restoreFocus: true,
+  });
+
   if (!open) return null;
 
   const hero = HEROES[player.heroId];
   const heroAttacks = getHeroAttacks(player.heroId);
+  const totalAttacks = heroAttacks.length;
   const readyCount = heroAttacks.filter((a) => player.xp >= a.xpCost).length;
   const isCooldownActive = player.attackCooldown > 0;
   const isFrozen = player.skipTurns > 0;
@@ -55,16 +69,21 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
       className="fixed inset-0 z-50 flex items-end justify-center md:items-stretch md:justify-start bg-black/75 md:bg-black/50 animate-fade-in"
       onClick={onClose}
       data-testid="mobile-attacks-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="attacks-drawer-title"
     >
       <div
-        className="w-full max-w-lg md:max-w-[350px] max-h-[82vh] md:max-h-full md:h-full flex flex-col rounded-t-2xl md:rounded-t-none md:rounded-r-2xl border-t-2 border-x md:border-t-0 md:border-l-0 md:border-r-2 border-white/15 bg-[#0C111C] shadow-[0_-16px_60px_rgba(0,0,0,0.85)] md:shadow-[18px_0_54px_rgba(0,0,0,0.85)] overflow-hidden"
+        ref={drawerRef}
+        tabIndex={-1}
+        className="w-full max-w-lg md:max-w-[350px] max-h-[82vh] md:max-h-full md:h-full flex flex-col rounded-t-2xl md:rounded-t-none md:rounded-r-2xl border-t-2 border-x md:border-t-0 md:border-l-0 md:border-r-2 border-white/15 bg-[#0C111C] shadow-[0_-16px_60px_rgba(0,0,0,0.85)] md:shadow-[18px_0_54px_rgba(0,0,0,0.85)] overflow-hidden focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
         <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#111826]">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src={hero.avatar}
+              src={getHeroAvatar(player.heroId)}
               alt={hero.name}
               draggable={false}
               className={`h-10 w-10 rounded-lg object-cover object-top border-2 shrink-0 ${
@@ -73,11 +92,14 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="font-display text-lg font-bold tracking-wide text-white truncate">
+                <h3
+                  id="attacks-drawer-title"
+                  className="font-display text-lg font-bold tracking-wide text-white truncate"
+                >
                   {hero.name} Attacks
                 </h3>
                 <span className="rounded bg-rose-500/20 border border-rose-400/35 px-2 py-0.5 font-mono-num text-[10px] font-bold text-rose-200">
-                  {readyCount}/4 Ready
+                  {readyCount}/{totalAttacks} Ready
                 </span>
               </div>
               <p
@@ -91,9 +113,10 @@ export const MobilePowerDrawer: React.FC<MobilePowerDrawerProps> = ({
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#172030] text-slate-300 hover:text-white cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#172030] text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             aria-label="Close attacks drawer"
           >
             <X className="h-4 w-4" />

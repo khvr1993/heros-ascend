@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { HEROES, getHeroAttacks } from '../game/catalog';
+import { getHeroAvatar } from '../game/heroAssets';
 import { PlayerState } from '../game/types';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 interface HeroInspectorModalProps {
   player: PlayerState | null;
@@ -8,6 +10,17 @@ interface HeroInspectorModalProps {
 }
 
 export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, onClose }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap({
+    open: Boolean(player),
+    containerRef: dialogRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+    restoreFocus: true,
+  });
+
   if (!player) return null;
 
   const hero = HEROES[player.heroId];
@@ -19,16 +32,20 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, 
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
       onClick={onClose}
       data-testid="hero-inspector-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="inspector-hero-name"
     >
       <div
-        className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/45 bg-slate-950 shadow-2xl overflow-hidden"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/45 bg-slate-950 shadow-2xl overflow-hidden focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header Banner */}
         <div className={`p-4 bg-gradient-to-r ${hero.primaryColor} flex items-center justify-between gap-3`}>
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src={hero.avatar}
+              src={getHeroAvatar(player.heroId)}
               alt={hero.name}
               draggable={false}
               className="w-16 h-16 rounded-2xl object-cover border-2 border-white/60 shadow-xl shrink-0"
@@ -42,24 +59,25 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, 
                   Tile {player.tile} · {player.hp}/{player.maxHp} HP
                 </span>
               </div>
-              <h2 className="text-xl font-black text-white truncate mt-0.5">{hero.name}</h2>
+              <h2 id="inspector-hero-name" className="text-xl font-black text-white truncate mt-0.5">
+                {hero.name}
+              </h2>
               <p className="text-xs text-white/85 truncate">{hero.title}</p>
             </div>
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-black/35 hover:bg-black/55 text-white font-black cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-xl bg-black/35 hover:bg-black/55 text-white font-black cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             aria-label="Close hero profile"
           >
             ✕
           </button>
         </div>
 
-        {/* Body */}
         <div className="p-4 overflow-y-auto space-y-4">
-          {/* Passive & Signature */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="rounded-xl bg-slate-900 border border-slate-800 p-3">
               <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">
@@ -75,7 +93,6 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, 
             </div>
           </div>
 
-          {/* Power XP Progress */}
           <div className="rounded-xl bg-slate-900/90 border border-violet-500/35 p-3">
             <div className="flex items-center justify-between text-xs font-black mb-1.5">
               <span className="text-violet-300 uppercase tracking-wider">Power XP Charge</span>
@@ -91,7 +108,6 @@ export const HeroInspectorModal: React.FC<HeroInspectorModalProps> = ({ player, 
             </div>
           </div>
 
-          {/* 4 Hero Attacks */}
           <div>
             <h3 className="text-xs font-black uppercase tracking-wider text-rose-300 mb-2">
               ⚔️ Hero Attacks (Unlocked with Power XP)

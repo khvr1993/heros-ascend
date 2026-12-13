@@ -61,21 +61,21 @@
    ============================================================================ */
 
 .dice-scene-xs {
-  --dice-size: 32px;
-  --dice-half: 16px;
-  --dice-pip: 5px;
-  --dice-pad: 4px;
-  --dice-radius: 6px;
+  --dice-size: 36px;
+  --dice-half: 18px;
+  --dice-pip: 5.5px;
+  --dice-pad: 4.5px;
+  --dice-radius: 7px;
   width: var(--dice-size);
   height: var(--dice-size);
-  perspective: 460px;
+  perspective: 480px;
 }
 
 .dice-scene {
-  --dice-size: 46px;
+  --dice-size: 44px;
   --dice-half: calc(var(--dice-size) / 2);
   --dice-pip: 7px;
-  --dice-pad: 6px;
+  --dice-pad: 5.5px;
   --dice-radius: 9px;
   width: var(--dice-size);
   height: var(--dice-size);

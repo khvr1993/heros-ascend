@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { HEROES } from '../game/catalog';
+import { getHeroAvatar } from '../game/heroAssets';
 import { HeroId } from '../game/types';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 export interface AttackClashVisual {
   id: number;
@@ -19,9 +21,21 @@ export interface AttackClashVisual {
 
 interface AttackClashOverlayProps {
   clash: AttackClashVisual | null;
+  onDismiss?: () => void;
 }
 
-export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash }) => {
+export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash, onDismiss }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const dismissBtnRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap({
+    open: Boolean(clash),
+    containerRef: dialogRef,
+    initialFocusRef: dismissBtnRef,
+    onClose: onDismiss,
+    restoreFocus: true,
+  });
+
   if (!clash) return null;
 
   const attacker = HEROES[clash.attackerHeroId];
@@ -46,18 +60,44 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash })
 
   const tileChanged = clash.defenderStartTile !== clash.defenderEndTile;
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!onDismiss) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onDismiss();
+    }
+  };
+
   return (
     <div
       key={clash.id}
-      className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="clash-headline"
+      aria-describedby="clash-detail"
+      tabIndex={-1}
+      onClick={onDismiss}
+      onKeyDown={handleKeyDown}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 focus:outline-none ${
+        onDismiss ? 'cursor-pointer' : 'pointer-events-none'
+      }`}
       data-testid="attack-clash-overlay"
     >
       {/* Dramatic Radial Backdrop */}
       <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[4px] animate-fade-in" />
 
       {/* Center Action Panel */}
-      <div className="relative z-10 w-full max-w-2xl rounded-3xl border-2 border-amber-300/60 bg-gradient-to-b from-slate-900/95 via-[#0b1328]/98 to-slate-950/98 p-4 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.9)] overflow-hidden">
-        {/* Speedline Burst Glow */}
+      <div
+        onClick={(e) => {
+          if (onDismiss) {
+            e.stopPropagation();
+            onDismiss();
+          }
+        }}
+        className="relative z-10 w-full max-w-2xl rounded-3xl border-2 border-amber-300/60 bg-gradient-to-b from-slate-900/95 via-[#0b1328]/98 to-slate-950/98 p-4 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.9)] overflow-hidden"
+      >
         <div
           className="pointer-events-none absolute inset-0 opacity-25"
           style={{
@@ -65,7 +105,6 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash })
           }}
         />
 
-        {/* Top Announcement Pill */}
         <div className="relative z-10 text-center mb-3 sm:mb-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/60 border border-white/20 text-[11px] sm:text-xs font-black uppercase tracking-widest text-amber-200">
             <span>{clash.attackIcon}</span>
@@ -85,7 +124,7 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash })
               }}
             >
               <img
-                src={attacker.avatar}
+                src={getHeroAvatar(clash.attackerHeroId)}
                 alt={attacker.name}
                 draggable={false}
                 className="w-full h-full object-cover rounded-xl"
@@ -129,7 +168,7 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash })
               }}
             >
               <img
-                src={defender.avatar}
+                src={getHeroAvatar(clash.defenderHeroId)}
                 alt={defender.name}
                 draggable={false}
                 className="w-full h-full object-cover rounded-xl"
@@ -151,10 +190,28 @@ export const AttackClashOverlay: React.FC<AttackClashOverlayProps> = ({ clash })
           </div>
         </div>
 
-        {/* Bottom Outcome Strip */}
+        {/* Bottom Outcome Strip + Keyboard Dismiss */}
         <div className="relative z-10 mt-4 pt-3 border-t border-white/10 text-center">
-          <div className="text-sm sm:text-base font-black text-white">{clash.headline}</div>
-          <p className="text-xs sm:text-sm text-slate-300 mt-0.5">{clash.detail}</p>
+          <div id="clash-headline" className="text-sm sm:text-base font-black text-white">
+            {clash.headline}
+          </div>
+          <p id="clash-detail" className="text-xs sm:text-sm text-slate-300 mt-0.5">
+            {clash.detail}
+          </p>
+          {onDismiss && (
+            <button
+              ref={dismissBtnRef}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismiss();
+              }}
+              data-testid="dismiss-clash-btn"
+              className="mt-2.5 inline-flex items-center rounded-lg border border-white/15 bg-black/45 px-3 py-1 font-mono-num text-[11px] font-semibold text-slate-300 hover:border-amber-300/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+            >
+              Continue (Tap or Enter)
+            </button>
+          )}
         </div>
       </div>
     </div>

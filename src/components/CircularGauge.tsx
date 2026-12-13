@@ -1,4 +1,13 @@
 import React from 'react';
+import { HERO_ATTACK_SLOTS } from '../game/catalog';
+
+export interface XpGaugeStatus {
+  level: 'healthy' | 'warning' | 'critical';
+  label: string;
+  pct: number;
+  strokeHex: string;
+  textCls: string;
+}
 
 export interface CircularGaugeProps {
   value: number;
@@ -13,12 +22,17 @@ export interface CircularGaugeProps {
   testId?: string;
 }
 
-export function getXpStatus(xp: number, maxXp: number, readyAttacksCount: number) {
+export function getXpStatus(
+  xp: number,
+  maxXp: number,
+  readyAttacksCount: number,
+  totalAttacksCount: number = HERO_ATTACK_SLOTS
+): XpGaugeStatus {
   const pct = maxXp > 0 ? Math.max(0, Math.min(100, Math.round((xp / maxXp) * 100))) : 0;
   if (readyAttacksCount > 0) {
     return {
-      level: 'healthy' as const,
-      label: `${readyAttacksCount}/4 Ready`,
+      level: 'healthy',
+      label: `${readyAttacksCount}/${totalAttacksCount} Ready`,
       pct,
       strokeHex: '#22c55e',
       textCls: 'text-emerald-300',
@@ -26,7 +40,7 @@ export function getXpStatus(xp: number, maxXp: number, readyAttacksCount: number
   }
   if (xp >= 12) {
     return {
-      level: 'warning' as const,
+      level: 'warning',
       label: 'Charging',
       pct,
       strokeHex: '#eab308',
@@ -34,7 +48,7 @@ export function getXpStatus(xp: number, maxXp: number, readyAttacksCount: number
     };
   }
   return {
-    level: 'critical' as const,
+    level: 'critical',
     label: 'Low XP',
     pct,
     strokeHex: '#ef4444',

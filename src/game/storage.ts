@@ -5,7 +5,7 @@ const DB_NAME = 'hero_ascent_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'game_saves';
 const ACTIVE_SAVE_KEY = 'active_match';
-const SAVE_SCHEMA_VERSION = 3;
+export const SAVE_SCHEMA_VERSION = 3;
 
 export interface SavedMatchSnapshot {
   id: string;
@@ -74,31 +74,51 @@ function normalizePlayer(raw: Partial<PlayerState>, fallbackIndex: 0 | 1): Playe
   };
 }
 
-function normalizeSnapshot(raw: unknown): SavedMatchSnapshot | null {
+/**
+ * Pure snapshot migrator: upgrades legacy v1/v2/unversioned saved matches to schema v3
+ * while safely rejecting corrupted or unrecognized future snapshots.
+ */
+export function migrateMatchSnapshot(raw: unknown): SavedMatchSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
-  const candidate = raw as Partial<SavedMatchSnapshot>;
+  const candidate = raw as Partial<SavedMatchSnapshot> & {
+    match?: Partial<MatchState> & { players?: unknown[] };
+  };
 
-  // Reject older pre-streamline / Kid Mode saves so stale incompatible data never crashes
-  if (candidate.schemaVersion !== SAVE_SCHEMA_VERSION) return null;
+  const version = candidate.schemaVersion;
+  if (version !== undefined) {
+    if (
+      typeof version !== 'number' ||
+      !Number.isInteger(version) ||
+      version < 1 ||
+      version > SAVE_SCHEMA_VERSION
+    ) {
+      return null;
+    }
+  }
+
   if (!candidate.match || !Array.isArray(candidate.match.players) || candidate.match.players.length !== 2) {
     return null;
   }
 
-  const p1 = normalizePlayer(candidate.match.players[0], 0);
-  const p2 = normalizePlayer(candidate.match.players[1], 1);
+  const p1 = normalizePlayer(candidate.match.players[0] as Partial<PlayerState>, 0);
+  const p2 = normalizePlayer(candidate.match.players[1] as Partial<PlayerState>, 1);
   if (!p1 || !p2) return null;
 
   const p1Hero: HeroId = isValidHeroId(candidate.p1Hero) ? candidate.p1Hero : p1.heroId;
   const p2Hero: HeroId = isValidHeroId(candidate.p2Hero) ? candidate.p2Hero : p2.heroId;
-  const gameMode: GameMode = candidate.gameMode === 'pvp' ? 'pvp' : 'ai';
+  const gameMode: GameMode =
+    candidate.gameMode === 'pvp' || candidate.match.mode === 'pvp' ? 'pvp' : 'ai';
   const diceModesEnabled = Boolean(
     candidate.diceModesEnabled ?? candidate.match.diceModesEnabled ?? false
   );
 
   const normalizedMatch: MatchState = {
-    mode: candidate.match.mode === 'pvp' ? 'pvp' : 'ai',
+    mode: candidate.match.mode === 'pvp' ? 'pvp' : gameMode,
     diceModesEnabled,
-    turnNumber: typeof candidate.match.turnNumber === 'number' ? candidate.match.turnNumber : 1,
+    turnNumber:
+      typeof candidate.match.turnNumber === 'number' && candidate.match.turnNumber >= 1
+        ? Math.round(candidate.match.turnNumber)
+        : 1,
     activePlayerIndex: candidate.match.activePlayerIndex === 1 ? 1 : 0,
     turnHasRolled: Boolean(candidate.match.turnHasRolled),
     phase: candidate.match.phase === 'victory' ? 'victory' : 'idle',
@@ -130,6 +150,10 @@ function normalizeSnapshot(raw: unknown): SavedMatchSnapshot | null {
     diceModesEnabled,
     flipP2Tabletop: Boolean(candidate.flipP2Tabletop),
   };
+}
+
+function normalizeSnapshot(raw: unknown): SavedMatchSnapshot | null {
+  return migrateMatchSnapshot(raw);
 }
 
 let writeQueue: Promise<void> = Promise.resolve();
